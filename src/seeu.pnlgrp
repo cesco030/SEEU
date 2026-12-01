@@ -1,0 +1,1171 @@
+:PNLGRP.
+.*==================================================================
+.* SEEU - Source Entry Editor Utility: help of the command and of
+.* every display of the program SEEU.
+.* CRTPNLGRP PNLGRP(lib/SEEU) SRCFILE(lib/SEEUSRC) SRCMBR(SEEUH)
+.*==================================================================
+:HELP NAME='SEEU'.SEEU - Help
+:P.The SEEU (Source Entry Editor Utility) command starts a full-screen
+editor for a source member or for a stream file in the integrated file
+system. SEEU works like the Source Entry Utility (STRSEU)
+and keeps its displays, line commands, SEU commands and
+function keys, so that a programmer used to SEU can work with it at
+once. On top of that SEEU edits stream files, checks free-form
+RPG while you type, and asks the compiler to verify the whole source.
+:P.SEEU is one program and one command. It writes to the display
+through the Dynamic Screen Manager and needs no display file, so it
+uses the whole screen of a 24 x 80 display (*DS3) and of a 27 x 132
+display (*DS4).
+:XH3.What SEEU does
+:UL.
+:LI.Edits or browses a member of a source physical file (any record
+length up to 4108) or a stream file (lines up to 4096 characters).
+:LI.Line commands typed over the sequence numbers, as in SEU, for
+example I, D, C, M, CC, MM, A, B, RP, X, W, F.
+:LI.SEU commands on the SEEU==> line, for example FIND, CHANGE, TOP,
+BOTTOM, SAVE, FILE, CANCEL and SET.
+:LI.Prompts (F4) for RPG IV, RPG III and DDS specifications.
+:LI.Syntax checking of every record you add or change, for RPG IV
+in fixed and free form, RPG III, CL, command definition and binder
+source.
+:LI.Verify (F7), which compiles the source as it is on the display
+into QTEMP, without creating an object, and marks every record the
+compiler finds an error in.
+:LI.Browse/Copy (F15) of another member or stream file, to copy
+records from it.
+:EUL.
+:XH3.Restrictions
+:UL.
+:LI.SEEU runs in an interactive job on a 5250 display.
+:LI.To edit a member you need *CHANGE authority to the member and
+*USE to the file and library; to browse, *USE. A new member is added
+with ADDPFM through CPYSRCF, which needs *CHANGE and *OBJMGT to the
+file.
+:LI.While you edit a member SEEU holds an *EXCLRD lock on it&colon. other
+jobs can read it but not change it. When another job holds a lock
+that conflicts, SEEU opens the member for browse only.
+:LI.Stream files are read and written in the CCSID of the job&colon.
+characters that the job CCSID cannot show are replaced when the file
+is saved (SEEU says so when it reads such a file). Tab characters are
+replaced by blanks.
+:LI.Split displays, tabs lines, line print and user exit programs of
+SEU are not available.
+:EUL.
+:XH3.Where SEEU keeps its settings
+:P.The last member or stream file and the session defaults (F13 and
+SET) are kept in the stream file .seeurc in the home directory of the
+user profile (for example /home/JOHN/.seeurc). When the home directory
+does not exist nothing is kept.
+:XH3.The parts of SEEU
+:P.The help of every display of SEEU follows. Press F1 on a display
+to see the help of the place where the cursor is.
+:IMHELP NAME='SEEU/EDIT'.
+:IMHELP NAME='SEEU/LINECMDS'.
+:IMHELP NAME='SEEU/SEUCMDS'.
+:IMHELP NAME='SEEU/EDIT/FKEYS'.
+:IMHELP NAME='SEEU/SYNTAX'.
+:IMHELP NAME='SEEU/VERIFY'.
+:IMHELP NAME='SEEU/PROMPT'.
+:IMHELP NAME='SEEU/EXIT'.
+:IMHELP NAME='SEEU/DEFAULTS'.
+:IMHELP NAME='SEEU/FINDCHG'.
+:IMHELP NAME='SEEU/BROWSECOPY'.
+:IMHELP NAME='SEEU/SYSCMD'.
+:IMHELP NAME='SEEU/STMFNOTES'.
+:IMHELP NAME='SEEU/FREEFORM'.
+:IMHELP NAME='SEEU/OUTLINE'.
+:IMHELP NAME='SEEU/UNDO'.
+:IMHELP NAME='SEEU/SYMBOL'.
+:IMHELP NAME='SEEU/COPYMBR'.
+:IMHELP NAME='SEEU/COMPLETE'.
+:IMHELP NAME='SEEU/LINT'.
+:IMHELP NAME='SEEU/TABS'.
+:IMHELP NAME='SEEU/SEARCH'.
+:EHELP.
+.*------------------------------------------------------------------
+:HELP NAME='SEEU/SRCFILE'.Source file (SRCFILE) - Help
+:XH3.Source file (SRCFILE)
+:P.Specifies the source physical file that holds the member to edit
+or browse. It is ignored when a stream file is given on the STMF
+parameter.
+:P.The possible values are&colon.
+:PARML.
+:PT.:PK def.*PRV:EPK.
+:PD.The source file of the last member edited with SEEU by this user
+profile. When the last session was a stream file and SRCMBR is *PRV
+too, that stream file is opened again.
+:PT.:PV.source-file-name:EPV.
+:PD.The name of the source file.
+:EPARML.
+:P.The possible library values are&colon.
+:PARML.
+:PT.:PK def.*LIBL:EPK.
+:PD.The library list is searched for the file.
+:PT.*CURLIB
+:PD.The current library of the job.
+:PT.:PV.library-name:EPV.
+:PD.The library of the file.
+:EPARML.
+:EHELP.
+:HELP NAME='SEEU/SRCMBR'.Source member (SRCMBR) - Help
+:XH3.Source member (SRCMBR)
+:P.Specifies the member to edit or browse. When the member does not
+exist and OPTION is 2, SEEU starts with an empty member and creates
+it when you save.
+:PARML.
+:PT.:PK def.*PRV:EPK.
+:PD.The member of the last SEEU session.
+:PT.:PV.member-name:EPV.
+:PD.The name of the member.
+:EPARML.
+:EHELP.
+:HELP NAME='SEEU/TYPE'.Source type (TYPE) - Help
+:XH3.Source type (TYPE)
+:P.Specifies the source type. It decides the syntax checker, the
+prompts and the format line, and it is stored with the member when
+the member is saved.
+:PARML.
+:PT.:PK def.*SAME:EPK.
+:PD.The type of the existing member. For a new member the type
+that fits the name of the file (*DFT).
+:PT.*DFT
+:PD.For a new member a type taken from the source file name&colon.
+QRPGLESRC gives RPGLE, QCLSRC gives CLLE, QCMDSRC gives CMD, QDDSSRC
+gives PF, QSQLSRC gives SQL, QSRVSRC gives BND, any other file TXT.
+For a stream file the type comes from the extension of its name, for
+example .rpgle, .sqlrpgle, .clle, .cmd, .pf, .dspf, .sql.
+:PT.:PV.source-type:EPV.
+:PD.A source type, for example RPGLE, SQLRPGLE, RPG, CLLE, CLP, CMD,
+BND, PF, LF, DSPF, PRTF, SQL or TXT. RPGLE and SQLRPGLE are checked
+as RPG IV, RPG, RPG38 and SQLRPG as RPG III, CLP and CLLE as CL.
+:EPARML.
+:EHELP.
+:HELP NAME='SEEU/OPTION'.Option (OPTION) - Help
+:XH3.Option (OPTION)
+:P.Specifies what to do with the source.
+:PARML.
+:PT.:PK def.2:EPK.
+:PD.Edit the member or stream file.
+:PT.5
+:PD.Browse it&colon. nothing can be changed, line commands for
+positioning, exclude, show, format lines and copy are allowed.
+:EPARML.
+:EHELP.
+:HELP NAME='SEEU/TEXT'.Text (TEXT) - Help
+:XH3.Text 'description' (TEXT)
+:P.Specifies the text of the member. It is stored when the member is
+saved. The Exit display shows it and lets you change it.
+:PARML.
+:PT.:PK def.*BLANK:EPK.
+:PD.The text of the member is kept; a new member gets no text.
+:PT.:PV.'description':EPV.
+:PD.Up to 50 characters, in apostrophes.
+:EPARML.
+:EHELP.
+:HELP NAME='SEEU/STMF'.Stream file (STMF) - Help
+:XH3.Stream file (STMF)
+:P.Specifies a stream file to edit instead of a member. When a path is
+given SRCFILE and SRCMBR are ignored.
+:PARML.
+:PT.:PK def.*NONE:EPK.
+:PD.A member is edited.
+:PT.:PV.path-name:EPV.
+:PD.The path of the stream file, for example
+'/home/john/src/order.rpgle'. A path that does not start with a slash
+is taken from the home directory. When the file does not exist SEEU
+starts with an empty file and creates it, in the CCSID shown on the
+Exit display (1208 by default), when you save.
+:EPARML.
+:P.See also the help topic Stream files.
+:EHELP.
+:HELP NAME='SEEU/DSPSIZ'.Display size (DSPSIZ) - Help
+:XH3.Display size (DSPSIZ)
+:P.Specifies the size of the edit display.
+:PARML.
+:PT.:PK def.*DFT:EPK.
+:PD.27 x 132 when the display can show it, otherwise 24 x 80. The
+screen size of the session defaults (F13) decides when it was set
+before.
+:PT.*DS3
+:PD.24 x 80&colon. 18 records of 71 characters.
+:PT.*DS4
+:PD.27 x 132&colon. 21 records of 123 characters. A display that
+cannot show 27 x 132 gets 24 x 80.
+:EPARML.
+:EHELP.
+:HELP NAME='SEEU/COMMAND/EXAMPLES'.SEEU - Examples
+:XH3.Examples for SEEU
+:P.:HP2.Example 1&colon. Edit a member:EHP2.
+:XMP.
+SEEU SRCFILE(MYLIB/QRPGLESRC) SRCMBR(ORDERS)
+:EXMP.
+:P.Opens member ORDERS of file QRPGLESRC in library MYLIB.
+:P.:HP2.Example 2&colon. The last member again:EHP2.
+:XMP.
+SEEU
+:EXMP.
+:P.Opens the member or stream file of the last SEEU session.
+:P.:HP2.Example 3&colon. Browse a member on a 24 x 80 display:EHP2.
+:XMP.
+SEEU SRCFILE(QGPL/QCLSRC) SRCMBR(STARTUP) OPTION(5) DSPSIZ(*DS3)
+:EXMP.
+:P.:HP2.Example 4&colon. Edit a stream file:EHP2.
+:XMP.
+SEEU STMF('/home/john/src/order.sqlrpgle')
+:EXMP.
+:P.The file is checked as SQLRPGLE because of its extension.
+:P.:HP2.Example 5&colon. A new member of a given type:EHP2.
+:XMP.
+SEEU SRCFILE(MYLIB/QSRC) SRCMBR(NEWPGM) TYPE(RPGLE)
+:EXMP.
+:EHELP.
+:HELP NAME='SEEU/ERROR/MESSAGES'.SEEU - Messages
+:XH3.Error messages for SEEU
+:P.SEEU ends with escape message CPF9898 and one of these texts
+when it cannot start&colon.
+:UL.
+:LI.There is no previous member&colon. give SRCFILE and SRCMBR.
+:LI.File ... not found in ... .
+:LI.File ... is not a source physical file.
+:LI.Member ... not found in ... (with OPTION(5)).
+:LI.Member cannot be read&colon. SQLnnnn.
+:LI.Stream file cannot be opened&colon. errno ... .
+:LI.SEEU needs a 5250 display.
+:EUL.
+:P.When SEEU ends because of an unexpected error after changes were
+made, it writes the records to /tmp/SEEU_user_recover.txt and says
+so with an informational message.
+:EHELP.
+.*==================================================================
+.* the edit display
+.*==================================================================
+:HELP NAME='SEEU/EDIT'.Edit display - Help
+:XH3.Edit display
+:P.The Edit display (Browse in a browse session) shows the records of
+the member or stream file. As in SEU you type changes over the
+records, line commands over the sequence numbers and SEU commands on
+the SEEU==> line, then press Enter or a function key. SEEU processes
+the changed records first, then the line commands, then the SEU
+command, then the function key.
+:P.The parts of the display&colon.
+:PARML.
+:PT.Columns
+:PD.The first and the last position of the records that are shown.
+F19 and F20 move the window left and right, the W line command sets
+its first position.
+:PT.Edit / Browse
+:PD.Whether the records can be changed.
+:PT.Library/file or path
+:PD.Where the records come from; the member or the name of the stream
+file is shown at the end of the SEEU==> line.
+:PT.SEEU==>
+:PD.The command line (SEU commands and the commands of SEEU).
+:PT.Tabs
+:PD.When more than one source is open, the top line shows them as
+tabs instead of the columns&colon. the number, the name (with * when it
+was changed) and, on the right, Edit or Browse and where the active
+source is. See Several sources.
+:PT.FMT
+:PD.The format line of the record at the cursor (see Format line).
+:PT.Sequence numbers
+:PD.Seven positions in front of every record. A member shows its
+sequence numbers (F11 shows the change dates instead), a stream file
+its line numbers. Changed records have their number in white, records
+with a pending line command show the command in pink.
+:PT.Records
+:PD.The data. A record with a syntax or compiler error is shown in
+red reverse image, with its message at the bottom when the cursor is
+on it. Comments are blue and compiler directives pink (SET COLOR
+OFF shows everything in green).
+:EPARML.
+:P.In full screen mode (F13 or SET EXPERT OFF) the format line and
+the function keys are not shown and four more records fit.
+:IMHELP NAME='SEEU/EDIT/CMDLINE'.
+:IMHELP NAME='SEEU/EDIT/FMT'.
+:IMHELP NAME='SEEU/EDIT/SEQ'.
+:IMHELP NAME='SEEU/EDIT/DATA'.
+:EHELP.
+:HELP NAME='SEEU/EDIT/CMDLINE'.SEU command line - Help
+:XH4.SEEU==> (command line)
+:P.Type an SEU command and press Enter. A number positions the
+display to the record with that sequence number (or the line with
+that number in a stream file). F9 retrieves the commands typed
+before, F10 moves the cursor between this line and the records.
+See SEU commands for the commands.
+:EHELP.
+:HELP NAME='SEEU/EDIT/FMT'.Format line - Help
+:XH4.Format line
+:P.The line under the SEEU==> line names the positions of the record
+at the cursor (or of the first record shown), as the SEU format line
+does, for example for an RPG IV calculation&colon.
+:XMP.
+CL0N01Factor1+++++++Opcode&amp.ExtFactor2+++++++Result++++++++Len++D+HiLoEq
+:EXMP.
+:P.For free-form code and for source types without formats a ruler is
+shown. The F line command puts a format line between the records; it
+is not saved.
+:EHELP.
+:HELP NAME='SEEU/EDIT/SEQ'.Sequence numbers - Help
+:XH4.Sequence number area
+:P.Type a line command over the sequence number of a record. SEEU
+reads it with the rules of SEU&colon.
+:UL.
+:LI.Digits, periods and blanks in front of the command are ignored,
+so the command can be typed anywhere in the field.
+:LI.The command ends at the first blank or at the last digit that
+you changed. To be sure, press Field Exit after the command, for
+example D3 then Field Exit.
+:LI.A field with only digits and periods positions the display to
+that sequence number&colon. type 150 and Field Exit to show record
+0150.00 at the top.
+:LI.Blanking a pending command cancels it; F5 cancels all of them.
+:EUL.
+:P.See Line commands for the list.
+:EHELP.
+:HELP NAME='SEEU/EDIT/DATA'.Records - Help
+:XH4.Records
+:P.Type over the data to change a record. When syntax checking is on
+(F13) SEEU checks every record you add or change as soon as you press
+Enter or a function key, and shows the record in red reverse image
+with the message at the bottom when it finds an error. Correct it or
+leave it&colon. the record is saved in any case.
+:P.When Uppercase input only is Y (SET CAPS ON) everything you type is
+in capital letters.
+:P.A record inserted with I goes on&colon. after you type a record and
+press Enter, a new empty record follows with the cursor under the
+first character of the one before. Press Enter on the empty record to
+stop.
+:EHELP.
+:HELP NAME='SEEU/EDIT/FKEYS'.Function keys - Help
+:XH3.Function keys of the Edit display
+:PARML.
+:PT.F1=Help
+:PD.Help for the place of the cursor.
+:PT.F2=Undo
+:PD.Takes back the last change&colon. what was typed, a line command,
+a CHANGE, an INDENT, a copy, a delete. Press it again to go further
+back; the command REDO puts the changes back. See Undo and redo.
+:PT.F3=Exit
+:PD.Shows the Exit display, where you save and end.
+:PT.F4=Prompt
+:PD.Shows the record at the cursor in a prompt with one field for each
+part of the specification (RPG IV, RPG III, DDS). In free-form RPG IV
+code F4 completes the name at the cursor instead. See Completion.
+:PT.F6=Outline
+:PD.Shows the parts of the source&colon. files, constants, fields,
+data structures, prototypes, the main procedure, subroutines,
+procedures and SQL cursors (for CL&colon. program, files, variables,
+labels and subroutines). Choose one to go to it. See Outline.
+:PT.F5=Refresh
+:PD.Removes inserted empty records, format lines, pending line
+commands and exclusions, and shows the records again. What you typed
+is not processed.
+:PT.F7=Verify
+:PD.The compiler checks the whole source as it is on the display. See
+Verify.
+:PT.F8=Next error
+:PD.Goes to the next record with a syntax or compiler error, like
+FIND *ERR.
+:PT.F9=Retrieve
+:PD.Puts the SEU commands typed before on the SEEU==> line, one at a
+time.
+:PT.F10=Cursor
+:PD.Moves the cursor between the SEEU==> line and the records.
+:PT.F11=Toggle
+:PD.Shows the change dates (YYMMDD) instead of the sequence numbers,
+or the sequence numbers again.
+:PT.F12=Cancel
+:PD.Like F3 in an edit session; in a Browse/Copy session it goes back
+to the edit session.
+:PT.F13=Change session defaults
+:PD.Roll amount, uppercase input, syntax checking, full screen, screen
+size and other settings.
+:PT.F14=Find/Change options
+:PD.The options of FIND and CHANGE on one display.
+:PT.F15=Browse/Copy options
+:PD.Browse another member or stream file and copy records from it.
+:PT.F16=Repeat find
+:PD.Finds the next occurrence of the string of the last FIND.
+:PT.F17=Repeat change
+:PD.Changes the next occurrence (all of them when Occurrences is 2 on
+the Find/Change options).
+:PT.F18=Match
+:PD.RPG IV&colon. on IF, DOW, FOR, SELECT, MONITOR, BEGSR, DCL-PROC,
+DCL-DS, DCL-PR, DCL-PI (or their fixed-form operation codes) goes to
+the next part of the group (ELSE, WHEN, ON-ERROR...) and then to its
+end; on the end it goes back to the start. On any other record it goes
+to the start of the group the record is in. The records of the group
+(start, ELSE, WHEN..., end) are shown highlighted until the next key,
+the one the cursor went to more strongly; the session default Match
+highlight chooses how (bright, underline, reverse, turquoise or none).
+See Free-form code.
+:PT.F22=Symbol
+:PD.RPG IV&colon. on a name, shows what it is and where it is defined
+(also in /COPY members and in the files of the source); from there
+Enter goes to the definition and F22 lists the references. On a /COPY
+or /INCLUDE directive it opens the copy member. On the SEEU==> line it
+goes back to where you were before. See Symbol information.
+:PT.F19=Left, F20=Right
+:PD.Move the window over the records by the roll amount.
+:PT.F21=System command
+:PD.Runs a CL command without leaving the editor.
+:PT.F23=Select prompt
+:PD.Choose the kind of prompt for the record at the cursor.
+:PT.F24=More keys
+:PD.Shows the other function keys.
+:PT.Page Up, Page Down
+:PD.Move the records by the roll amount.
+:EPARML.
+:EHELP.
+:HELP NAME='SEEU/LINECMDS'.Line commands - Help
+:XH3.Line commands
+:P.Type the command over the sequence number. n is a number that
+follows the command without a blank. A block command (two letters
+repeated) marks the first and the last record of a block with the
+same command.
+:PARML.
+:PT.I, In
+:PD.Insert one (repeating) or n empty records after this one. On the
+Beginning of data line, insert at the top.
+:PT.IP, IPxx
+:PD.Insert a record with a prompt (of format xx); it repeats until a
+prompt is left empty.
+:PT.IF, IFxx, IFn
+:PD.Insert a format line and n records.
+:PT.D, Dn, DD
+:PD.Delete this record, n records, or a block.
+:PT.C, Cn, CC
+:PD.Copy this record, n records or a block to the target A, B or O.
+:PT.CR, CRn, CCR
+:PD.Copy repeat&colon. the command stays, so the records can be copied
+to more targets one after another.
+:PT.M, Mn, MM
+:PD.Move this record, n records or a block to the target.
+:PT.A, An
+:PD.Target after this record (An&colon. n times). On the Beginning of
+data line, at the top.
+:PT.B, Bn
+:PD.Target before this record. On the End of data line, at the end.
+:PT.O, On, OO
+:PD.Overlay&colon. the copied records fill the blank positions of this
+record, n records or a block.
+:PT.RP, RPn, RPP
+:PD.Repeat this record or a block once or n times right after it.
+:PT.L, Ln, LL, R, Rn, RR
+:PD.Shift the data of a record or block left or right by one or n
+positions, as long as no data is lost.
+:PT.LT, RT, LLT, RRT
+:PD.Shift and cut what goes beyond the record.
+:PT.X, Xn, XX
+:PD.Exclude records from the display (one line tells how many).
+:PT.SF, SFn, SL, SLn
+:PD.On an excluded line&colon. show the first or the last n records
+again.
+:PT.W, Wn
+:PD.Window&colon. position 1 or n is the first column shown.
+:PT.F, Fxx, F?
+:PD.Insert a format line for this record, for format xx, or choose
+the format.
+:PT.COLS
+:PD.Insert a ruler line.
+:PT.P, Pxx
+:PD.Prompt this record (with format xx).
+:PT.S, IS, ISn
+:PD.S makes this record the skeleton; IS inserts it once or n times.
+:PT.+n, -n
+:PD.Roll forward or back by n records.
+:PT.n, .n, n.n
+:PD.Show the record with that sequence number at the top.
+:EPARML.
+:P.When the Browse/Copy session left records in the clipboard, a
+target A, B or O without C or M places them.
+:EHELP.
+:HELP NAME='SEEU/SEUCMDS'.SEEU commands - Help
+:XH3.SEEU commands
+:P.Type them on the SEEU==> line. Strings with blanks go in apostrophes
+or quotation marks. Parts between < and > can be left out.
+:PARML.
+:PT.FIND string <N P F L A> <X NX> <from <to>>
+:PD.F for short. Finds the next (N), previous (P), first (F), last (L)
+occurrence or all (A) of them, in all records or only in excluded
+(X) or not excluded (NX) ones, between two columns. * finds the last
+string again, *ERR the next record with an error. Case is ignored
+unless SET MATCH ON.
+:PT.CHANGE find change <N P F L A> <X NX> <from <to>>
+:PD.C for short. Changes the next occurrence, or ALL of them. With SET
+SHIFT ON (the default) the rest of the record moves when the strings
+differ in length; with OFF the change string overlays the record.
+:PT.TOP, BOTTOM
+:PD.T and B for short. First or last records.
+:PT.SAVE <library/file member> or SAVE <path>
+:PD.Saves and goes on editing. With a name it saves to another member
+or stream file.
+:PT.FILE <library/file member> or FILE <path>
+:PD.Saves and ends.
+:PT.CANCEL
+:PD.CAN for short. Ends without saving; when there are changes, press
+Enter to confirm.
+:PT.SET option value
+:PD.S for short. CAPS ON/OFF (uppercase input), MATCH ON/OFF (case in
+FIND), SHIFT ON/OFF, EXPERT ON/OFF (OFF is full screen), FULL ON/OFF,
+SYNTAX ON/OFF, COLOR ON/OFF, ROLL FULL/HALF/CSR/DATA/n, SIZE *DS3/*DS4,
+TABW n (tab width for stream files), CLFMT ON/OFF (CL layout),
+ENTER NEWLINE/SEU (Enter in free-form code), INDENT n (indentation
+step, 0 = none), HILITE NONE/BRIGHT/UNDERLINE/REVERSE/TURQUOISE (how
+F18 shows the group), LINTOFF rule... or *NONE (LINT rules not to
+check).
+:PT.HIDE string <from <to>>
+:PD.H for short. Excludes the records that contain the string.
+:PT.CHECK
+:PD.Checks the syntax of every record and, in RPG IV, that every
+group is closed&colon. an IF without ENDIF, an ENDDO that closes an
+IF, a DCL-DS without END-DS and the like are shown in red.
+:PT.INDENT <n>
+:PD.IND for short. RPG IV&colon. moves every free-form statement to
+the column of its group level, n columns (default 2, or the Indentation
+step of the session defaults) for each level. Continuation records
+move with their statement. Fixed-form specifications do not move; in
+fixed-form source the code stays within positions 8-80.
+:PT.OUTLINE
+:PD.OUT for short. Like F6.
+:PT.UNDO <n or *ALL>
+:PD.Takes back the last change, or the last n changes, like F2.
+:PT.REDO <n or *ALL>
+:PD.Puts back the changes taken back by UNDO or F2.
+:PT.BACK
+:PD.Goes back to the record you were on before going to a definition,
+a reference or a name of the outline (like F22 on the SEEU==> line).
+:PT.OPEN source
+:PD.Opens another source in a tab&colon. a member (MBR, FILE(MBR),
+LIB/FILE(MBR); without a file the file of the active source) or a
+stream file (a path). See Several sources.
+:PT.TAB <n, +, - or name>
+:PD.Goes to another open source&colon. its number, the next (+) or
+previous (-) one, or its name. TAB alone (or TABS) lists them.
+:PT.CLOSE
+:PD.Ends the active source like F3 (the Exit display when it was
+changed); the tab it was opened from becomes active.
+:PT.SEARCH 'string' <where> <members> <*CASE> <*WORD>
+:PD.Searches members or stream files and lists the records found;
+SEARCH alone shows a prompt, SEARCH N goes to the next hit, SL shows the
+list again. See Search.
+:PT.LINT <W or N>
+:PD.RPG IV&colon. checks the quality of the source beyond what the
+compiler checks (unused definitions, unchecked SQL and more) and lists
+the findings. LINT W lists only the warnings; LINT N goes to the next
+finding. See Lint.
+:PT.VERIFY
+:PD.Like F7&colon. the compiler checks the source.
+:PT.RESEQ <start <increment>>
+:PD.New sequence numbers now (the Exit display can do it at the end).
+:PT.number
+:PD.Shows the record with that sequence number (line number) at the
+top.
+:EPARML.
+:EHELP.
+:HELP NAME='SEEU/SYNTAX'.Syntax checking - Help
+:XH3.Syntax checking
+:P.When Syntax checking is Y on the session defaults (SET SYNTAX ON)
+SEEU checks every record you add or change.
+:PARML.
+:PT.RPG IV (RPGLE, SQLRPGLE)
+:PD.Fixed-form specifications H, F, D, I, C, O and P column by column
+(file type and device, definition type, data type, operation code
+and extender, indicators, lengths). Free-form code, in **FREE source
+and in positions 8-80 of fixed-form source, statement by statement&colon.
+the operation code, extenders, operands, balanced parentheses, ended
+literals and the semicolon. Compiler directives. Compile-time data
+after ** is not checked.
+:PT.RPG III (RPG, RPG38, SQLRPG)
+:PD.Specification type and the calculation columns&colon. control
+level, conditioning indicators, operation code, length, decimals,
+half adjust and resulting indicators.
+:PT.CL (CLP, CLLE), commands (CMD), binder language (BND)
+:PD.Every statement, with its continuation records, goes through the
+command analyzer of the system (QCAPCMD), which checks it as the
+compiler would. The message of the system is shown. Like SEU, a
+correct CL statement that fits on one record is written back in the
+standard layout&colon. label in position 1, command in 14, parameters
+from 25, with the keywords the analyzer adds. Records with a comment
+and statements continued on more records keep the form you typed.
+SET CLFMT OFF stops the layout.
+:EPARML.
+:P.The check looks at one record or statement; it does not know the
+names defined elsewhere. The CHECK command checks all records; Verify
+(F7) lets the compiler check the whole source.
+:EHELP.
+:HELP NAME='SEEU/VERIFY'.Verify - Help
+:XH3.Verify (F7)
+:P.SEEU writes the records as they are on the display to a work file
+in QTEMP and runs the compiler on it with OPTION(*EVENTF), so that no
+object is created where you work&colon.
+:UL.
+:LI.RPGLE&colon. CRTBNDRPG OPTION(*NOGEN *EVENTF), or CRTRPGMOD
+when the source has NOMAIN
+:LI.SQLRPGLE&colon. CRTSQLRPGI OBJTYPE(*PGM), or *MODULE with NOMAIN,
+into QTEMP
+:LI.CLLE&colon. CRTCLMOD into QTEMP
+:LI.PF, LF, DSPF, PRTF&colon. the CRT command into QTEMP
+:EUL.
+:P.Every record the compiler reports an error of severity 20 or more
+for, or a warning of severity 10, gets the message and is shown in red.
+F8 goes from one to the next. Errors in copy members are counted in
+the message at the bottom. /COPY and /INCLUDE members are found as
+the compiler finds them&colon. through the library list, and for a
+stream file also in its directory.
+:EHELP.
+:HELP NAME='SEEU/STMFNOTES'.Stream files - Help
+:XH3.Stream files
+:P.A stream file is read in the CCSID of the job and written back in
+its own CCSID. Every line is a record; the line number takes the place
+of the sequence number. Lines that ended with CR LF are written with
+CR LF. Tab characters become blanks (tab width SET TABW, default 8).
+Lines longer than 4096 characters make the file browse only.
+:P.A new stream file is created when it is saved, with the CCSID given
+on the Exit display.
+:EHELP.
+.*==================================================================
+.* prompts
+.*==================================================================
+:HELP NAME='SEEU/PROMPT'.Prompt - Help
+:XH3.Prompt display
+:P.F4, the P line command and the IP line command show a record with
+one input field for each part of its specification, named as in the
+RPG or DDS manuals. The record itself is shown below the fields.
+Change the fields and press Enter&colon. SEEU puts the record together
+again, checks it, and shows it in the prompt once more with the
+message when it has an error (Enter again keeps it).
+:PARML.
+:PT.F5=Refresh
+:PD.The fields as they were.
+:PT.F11=Previous record
+:PD.Keeps the changes and prompts the record before.
+:PT.F12=Cancel
+:PD.Goes back without changing the record.
+:PT.F23=Select prompt
+:PD.Another kind of prompt for the same record.
+:EPARML.
+:P.Prompts exist for RPG IV (H, F, D, I, IX, C, CX, O, OX, P and
+comments), RPG III (H, F, E, I, C, O and comments) and DDS (A and
+comments). Free-form code has no prompt.
+:EHELP.
+:HELP NAME='SEEU/SELPROMPT'.Select prompt - Help
+:XH3.Select Prompt display
+:P.Type the kind of prompt and press Enter. The list shows the kinds
+that exist for the source type, for example C for a calculation and
+CX for a calculation with an extended factor 2.
+:EHELP.
+.*==================================================================
+.* Exit display
+.*==================================================================
+:HELP NAME='SEEU/EXIT'.Exit display - Help
+:XH3.Exit display
+:P.F3 shows this display. Type the choices and press Enter (or F3)
+to save and end; F12 goes back to editing.
+:IMHELP NAME='SEEU/EXIT/CHG'.
+:IMHELP NAME='SEEU/EXIT/MBR'.
+:IMHELP NAME='SEEU/EXIT/TEXT'.
+:IMHELP NAME='SEEU/EXIT/RESEQ'.
+:IMHELP NAME='SEEU/EXIT/PRINT'.
+:IMHELP NAME='SEEU/EXIT/RETURN'.
+:IMHELP NAME='SEEU/EXIT/STMF'.
+:EHELP.
+:HELP NAME='SEEU/EXIT/CHG'.Change/create - Help
+:XH4.Change/create member (file)
+:P.Y saves the records; it is shown as Y when something was changed.
+N ends without saving.
+:EHELP.
+:HELP NAME='SEEU/EXIT/MBR'.Member, file, library - Help
+:XH4.Member, File, Library
+:P.Where the records are saved. Another name saves them as another
+member, which is created when it does not exist; the session goes on
+with that member when you return to editing.
+:EHELP.
+:HELP NAME='SEEU/EXIT/TEXT'.Text - Help
+:XH4.Text
+:P.The text of the member, saved with it.
+:EHELP.
+:HELP NAME='SEEU/EXIT/RESEQ'.Resequence - Help
+:XH4.Resequence member, Start, Increment
+:P.Y gives the records new sequence numbers from Start by Increment
+before they are saved (the change dates stay). N keeps them; SEEU
+still renumbers when the numbers do not ascend.
+:EHELP.
+:HELP NAME='SEEU/EXIT/PRINT'.Print member - Help
+:XH4.Print member
+:P.Y prints the saved member with CPYSRCF TOFILE(*PRINT).
+:EHELP.
+:HELP NAME='SEEU/EXIT/RETURN'.Return to editing - Help
+:XH4.Return to editing
+:P.Y saves (when Change/create is Y) and goes on editing.
+:EHELP.
+:HELP NAME='SEEU/EXIT/STMF'.Stream file - Help
+:XH4.Stream file, CCSID of a new file
+:P.The path the records are saved to, and the CCSID a new stream file
+is created with (1208 is UTF-8). An existing file keeps its CCSID.
+:EHELP.
+.*==================================================================
+.* Change Session Defaults
+.*==================================================================
+:HELP NAME='SEEU/DEFAULTS'.Session defaults - Help
+:XH3.Change Session Defaults display
+:P.The settings of the session. They are kept for the next session of
+the user profile in the file .seeurc of the home directory.
+:IMHELP NAME='SEEU/DEFAULTS/ROLL'.
+:IMHELP NAME='SEEU/DEFAULTS/CAPS'.
+:IMHELP NAME='SEEU/DEFAULTS/SYNTAX'.
+:IMHELP NAME='SEEU/DEFAULTS/FULL'.
+:IMHELP NAME='SEEU/DEFAULTS/SIZE'.
+:IMHELP NAME='SEEU/DEFAULTS/MATCH'.
+:IMHELP NAME='SEEU/DEFAULTS/SHIFT'.
+:IMHELP NAME='SEEU/DEFAULTS/COLOR'.
+:IMHELP NAME='SEEU/DEFAULTS/TABW'.
+:IMHELP NAME='SEEU/DEFAULTS/TYPE'.
+:IMHELP NAME='SEEU/DEFAULTS/ENTER'.
+:IMHELP NAME='SEEU/DEFAULTS/INDENT'.
+:IMHELP NAME='SEEU/DEFAULTS/MHL'.
+:EHELP.
+:HELP NAME='SEEU/DEFAULTS/ROLL'.Amount to roll - Help
+:XH4.Amount to roll
+:P.How far Page Up, Page Down, F19 and F20 move&colon. F a full
+display, H half, D a display less one record, C to the cursor, or a
+number of records (columns) from 1 to 999.
+:EHELP.
+:HELP NAME='SEEU/DEFAULTS/CAPS'.Uppercase input only - Help
+:XH4.Uppercase input only
+:P.Y turns everything you type into capital letters (SET CAPS ON). It
+starts as Y for RPG III, DDS, CLP and CMD source and N for the others.
+:EHELP.
+:HELP NAME='SEEU/DEFAULTS/SYNTAX'.Syntax checking - Help
+:XH4.Syntax checking
+:P.Y checks every record you add or change (SET SYNTAX ON).
+:EHELP.
+:HELP NAME='SEEU/DEFAULTS/FULL'.Full screen mode - Help
+:XH4.Full screen mode
+:P.Y hides the format line and the function keys to show more
+records (SET EXPERT OFF).
+:EHELP.
+:HELP NAME='SEEU/DEFAULTS/SIZE'.Screen size - Help
+:XH4.Screen size
+:P.1 for 24 x 80, 2 for 27 x 132 (only on a display that can show it).
+:EHELP.
+:HELP NAME='SEEU/DEFAULTS/MATCH'.Match case - Help
+:XH4.Match case on find
+:P.Y makes FIND and CHANGE tell capital from small letters.
+:EHELP.
+:HELP NAME='SEEU/DEFAULTS/SHIFT'.Shift data - Help
+:XH4.Shift data on change
+:P.Y moves the rest of the record when the change string is longer or
+shorter than the find string; N overlays it.
+:EHELP.
+:HELP NAME='SEEU/DEFAULTS/COLOR'.Colours - Help
+:XH4.Colours
+:P.Y shows comments in blue and compiler directives in pink.
+:EHELP.
+:HELP NAME='SEEU/DEFAULTS/TABW'.Tab width - Help
+:XH4.Tab width (stream files)
+:P.The positions between tab stops when tab characters of a stream
+file are replaced by blanks; used when the file is read.
+:EHELP.
+:HELP NAME='SEEU/DEFAULTS/TYPE'.Source type - Help
+:XH4.Source type
+:P.The source type of the session. It changes the syntax checker, the
+prompts and the format line at once, and it is saved with the member.
+:EHELP.
+:HELP NAME='SEEU/DEFAULTS/ENTER'.Enter in free-form code - Help
+:XH4.Enter in free-form code
+:P.N (the default) makes Enter open a new line in free-form RPG IV,
+SQL and text, as in RDi&colon.
+:UL.
+:LI.cursor after the text of a record&colon. a new empty record below
+it, indented for the group it is in;
+:LI.cursor inside the text of a record you did not change&colon. the
+record is split at the cursor;
+:LI.cursor before the text&colon. a blank record above.
+:EUL.
+:P.A new record that stays empty goes away at the next Enter, so two
+Enters end the typing. To keep a blank record, type a blank in it.
+S makes Enter work as in SEU. In fixed-form specifications Enter always
+works as in SEU. SET ENTER NEWLINE or SET ENTER SEU.
+:EHELP.
+:HELP NAME='SEEU/DEFAULTS/INDENT'.Indentation step - Help
+:XH4.Indentation step
+:P.The columns of each group level of free-form RPG IV (IF, DOW,
+SELECT, DCL-PROC, DCL-DS...), from 1 to 8. A new record starts at the
+level of its group, and ENDIF, ELSE, WHEN and the like go back under
+the start of their group when you type them. The INDENT command uses
+the same step. 0 means no automatic indentation. SET INDENT n.
+:EHELP.
+:HELP NAME='SEEU/DEFAULTS/MHL'.Match highlight - Help
+:XH4.Match highlight (F18)
+:P.How F18 shows the records of the group it moves in (the start, the
+middle operations such as ELSE, WHEN, ON-ERROR, and the end), until
+the next key&colon.
+:PARML.
+:PT.0
+:PD.None&colon. F18 only moves the cursor.
+:PT.1
+:PD.Bright&colon. high intensity (white on a colour display); the
+record the cursor goes to is also underlined. The default.
+:PT.2
+:PD.Underline&colon. the records underlined; the record the cursor
+goes to in reverse image.
+:PT.3
+:PD.Reverse&colon. the records in reverse image; the record the cursor
+goes to brighter.
+:PT.4
+:PD.Turquoise&colon. the records underlined in turquoise; the record
+the cursor goes to in turquoise reverse image.
+:EPARML.
+:P.Records with an error stay red. SET HILITE NONE, BRIGHT,
+UNDERLINE, REVERSE or TURQUOISE does the same.
+:EHELP.
+.*==================================================================
+.* Outline
+.*==================================================================
+:HELP NAME='SEEU/OUTLINE'.Outline - Help
+:XH3.Outline (F6)
+:P.The parts of the source, grouped as in the outline view of RDi.
+For RPG IV&colon. control options, files, constants, standalone fields,
+data structures, prototypes, the main procedure (its first
+calculation), subroutines, procedures with their subroutines, SQL
+cursors, compile-time data and indicators, in fixed and free form.
+For CL&colon. the program, files, variables, labels and subroutines.
+:P.Type 1 next to a name, or put the cursor on its line and press
+Enter, to go to it. Option 5 goes to it and makes it the find string,
+so that F16 finds where it is used next.
+:P.Indicators lists every indicator the source uses (*IN01 to *IN99,
+*INLR, *INKA, *INL1, *INOF and the others), numbered ones first, with
+how many times it is set and tested. It is set as a resulting
+indicator (positions 71 to 76 of a C spec), as a record or field
+indicator of an I spec, as an OFLIND, or on the left of an assignment
+(*IN50 = ...). It is tested when it conditions a C or O spec, or is
+read anywhere else. For *IN01 to *IN99, never set or never tested is
+shown too, as these are often left over.
+:P.Option 5 on an indicator shows every reference to it, with set or
+tested; Enter goes to the one the cursor is on. Indicators named
+through INDDS data structures or INDARA are not counted.
+:P.Filter shows only the names (and descriptions) that contain the
+text you type. F5 clears it. Page Up and Page Down move the list.
+:EHELP.
+.*==================================================================
+.* Free-form code
+.*==================================================================
+:HELP NAME='SEEU/FREEFORM'.Free-form code - Help
+:XH3.Working with free-form code
+:P.Beyond SEU, SEEU helps with free-form RPG IV&colon.
+:UL.
+:LI.Enter opens a new line (session default Enter in free-form code),
+splits a record at the cursor or opens a blank record above it.
+:LI.New records start at the column of their group level, and ENDIF,
+ELSE, WHEN, ENDSL, END-PROC and the others go back under the start of
+their group (Indentation step).
+:LI.INDENT re-indents the whole member.
+:LI.F18 goes from the start of a group to its parts and its end and
+back.
+:LI.CHECK finds groups that are not closed.
+:LI.F6 shows the outline of the source.
+:LI.F22 shows what a name is and where it is used; BACK returns.
+:LI.F4 completes names, operation codes and built-in functions.
+:LI.F2 takes back changes, as many times as needed.
+:LI.LINT points out unused definitions, unchecked SQL and more.
+:LI.Several sources open at once, as tabs on the top line (OPEN, TAB).
+:LI.SEARCH finds a string in all the members of a file, a library or
+an IFS directory, fast.
+:EUL.
+:EHELP.
+.*==================================================================
+.* Undo, symbols, copy members, completion
+.*==================================================================
+:HELP NAME='SEEU/UNDO'.Undo and redo - Help
+:XH3.Undo and redo
+:P.SEEU keeps the states of the records after every Enter or function
+key that changed them, up to 100 steps. F2 or UNDO takes back the last
+step, UNDO n the last n steps, UNDO *ALL all of them. REDO puts them
+back, as long as nothing new was changed after the undo. The cursor
+goes to the first record that changed.
+:P.What was typed on the display together with F2 is a step of its
+own&colon. F2 first keeps it, then takes it back.
+:P.After an undo that comes back to the records as they were last
+saved, the source counts as not changed. Inserted empty records,
+format lines and notes are not part of the states.
+:P.With very large members the states use much storage&colon. SEEU
+keeps up to 64 MB of them and drops the oldest steps first.
+:EHELP.
+:HELP NAME='SEEU/SYMBOL'.Symbol information - Help
+:XH3.Symbol information (F22)
+:P.For RPG IV, put the cursor on a name and press F22. A window shows
+what the name is (field, constant, data structure, subfield, prototype,
+procedure, parameter, file, subroutine, SQL cursor, field defined in
+calculations), its definition, whether it is local to a procedure or
+global, where it is defined and how many times it is used and set in
+this source.
+:P.Names defined in /COPY and /INCLUDE members are found too, and the
+fields of the externally described files of the source. On a name that
+starts with %, F22 shows the form of the built-in function.
+:P.In the window&colon.
+:PARML.
+:PT.Enter
+:PD.Goes to the definition. A definition in a copy member opens the
+member (see Copy members).
+:PT.F22
+:PD.Lists the references&colon. every record that uses (use), sets
+(set) or defines (def) the name. Put the cursor on one and press Enter
+to go to it.
+:PT.F12
+:PD.Closes the window.
+:EPARML.
+:P.Going to a definition, a reference or a name of the outline keeps
+the record you came from&colon. BACK, or F22 with the cursor on the
+SEEU==> line, goes back (up to 30 times).
+:P.A local name is looked for in its procedure first; a qualified name
+(ds.subfield) in its data structure.
+:EHELP.
+:HELP NAME='SEEU/COPYMBR'.Copy members - Help
+:XH3.Copy members
+:P.Put the cursor on a /COPY or /INCLUDE directive and press F22 to
+open the member or stream file in an edit session of its own. The
+forms member, file,member and library/file,member are understood; a
+name in apostrophes or with a / is a stream file, relative to the
+directory of the source or to the home directory.
+:P.A member is looked for as the compiler looks for it&colon. the file
+is QRPGLESRC when it is not given (never the file of the source being
+edited), and without a library every file of that name in the library
+list is searched, in order (QTEMP too), until one has the member. When
+none has it,
+F22 and LINT (rule COPY) say so, as the compiler would; if the file of
+the source being edited has a member of that name, the message shows
+the directive that would use it (for example /COPY QRPGLESRC2,ORDERS_H).
+The library list is the one of your job, the same one F7 compiles
+with.
+:P.The member opens in a tab of its own (see Several sources). Edit
+it as usual; F3 closes it (through the Exit display when you changed
+it) and the source you came from is active again. A member that another
+job uses is opened for browse only.
+:EHELP.
+:HELP NAME='SEEU/TABS'.Several sources - Help
+:XH3.Several sources (tabs)
+:P.SEEU can have up to 12 sources open at the same time. A source is
+opened in a tab of its own by OPEN, by F22 on a /COPY directive or on a
+name defined in a copy member, and by a hit of SEARCH. When more than
+one source is open, the top line shows the tabs&colon. the number and
+the name of each source, with * when it was changed; the active one is
+in reverse image. On the right are Edit or Browse and the library and
+file (or the directory) of the active source.
+:P.To go to another source&colon.
+:UL.
+:LI.put the cursor on its tab and press Enter (with an emulator that
+sends Enter on a mouse click, click on the tab);
+:LI.TAB n, TAB + (next), TAB - (previous) or TAB name;
+:LI.TAB alone lists the open sources&colon. Enter goes to one.
+:EUL.
+:P.Every source keeps its own records, cursor, changes and undo steps;
+the find string, the clipboards and the session defaults are shared, so
+records can be copied from one source to another.
+:P.F3 or CLOSE ends the active source only&colon. when it was not
+changed it is closed at once, else the Exit display asks what to save.
+The source it was opened from becomes active again. F3 on the last
+source ends SEEU. BACK (or F22 on the SEEU==> line) also goes back to
+positions in other open sources.
+:P.When 12 sources are open, opening another one closes the unchanged
+source that was used the longest time ago.
+:EHELP.
+:HELP NAME='SEEU/SEARCH'.Search - Help
+:XH3.Search across members and stream files
+:P.SEARCH looks for a string in many sources at once and lists the
+records found. Type it on the SEEU==> line&colon.
+:P.SEARCH 'string' <where> <members> <*CASE> <*WORD>
+:PARML.
+:PT.string
+:PD.What to look for; in apostrophes when it has blanks. Upper and
+lower case are the same unless *CASE is given; *WORD finds whole words
+only.
+:PT.where
+:PD.LIB/FILE or FILE (the library list) for the members of a source
+file, LIB/*ALL for all the source files of a library, or a directory
+(/path, ./path, or a path that starts at the home directory) for the
+stream files in it and its
+subdirectories. Without it&colon. the file (or directory) of the active
+source.
+:PT.members
+:PD.*ALL, a name or a generic name (ABC*). For stream files a file name
+pattern (*.rpgle); without it the files with the usual source and text
+extensions are read.
+:EPARML.
+:P.SEARCH alone shows a prompt for all of this. The result is a list in
+a window&colon. source, record (sequence number or line) and text. Put
+the cursor on a line and press Enter to open the source in a tab on that
+record; the string becomes the find string, so F16 finds the next one in
+that source. SEARCH N goes to the next hit, SL shows the list again
+(the hit last opened is bright), BACK returns.
+:P.Members are read directly with record I/O, blocked, without copies;
+the title of the list says how many sources and records were read and
+how long it took. Up to 2000 hits are kept.
+:EHELP.
+:HELP NAME='SEEU/COMPLETE'.Completion - Help
+:XH3.Completion (F4 in free-form code)
+:P.In free-form RPG IV code, type the start of a name and press F4.
+SEEU looks for&colon.
+:UL.
+:LI.the names of the source and of its /COPY members (the local names
+of the procedure first),
+:LI.the operation codes and declarations (IF, DOW, DCL-S...),
+:LI.the built-in functions, when the start begins with %,
+:LI.the subfields of a data structure, after its name and a period.
+:EUL.
+:P.After a period (psds., cust.na, order.item. or arr(i).),
+F4 lists the subfields of the data structure before it&colon.
+:UL.
+:LI.the subfields declared in the source or in a /COPY member,
+:LI.with LIKEDS(template), the subfields of the template (also in a
+/COPY member, and over more levels, as in order.item.price),
+:LI.when the data structure is externally described (EXTNAME('FILE'),
+EXTNAME('LIB/FILE'), EXT, or E in a D specification), the fields of the
+file, looked up through the library list, with their type, length and
+text. PREFIX and ALIAS are taken into account.
+:EUL.
+:P.A data structure that is not QUALIFIED (and has no LIKEDS) cannot be
+written with a period in RPG&colon. there the name and the period are
+replaced by the subfield, and the message line says so.
+:P.When only one fits it is put in at once; otherwise a window lists
+them&colon. put the cursor on one and press Enter. The whole word at
+the cursor is replaced. Operation codes and built-in functions are
+written in lowercase when what you typed is in lowercase. After a
+built-in function or a procedure, the message line shows its
+parameters.
+:P.F4 with nothing typed lists all the names. On a record that is not
+free-form code F4 is the prompt, as in SEU.
+:EHELP.
+:HELP NAME='SEEU/LINT'.Lint - Help
+:XH3.Lint
+:P.The compiler (F7) says whether the source is valid. LINT says
+where it could be better&colon. it finds what compiles but is likely a
+mistake or makes the source harder to read. Type LINT on the SEEU==>
+line. A window lists the findings in record order, W for warnings and
+I for remarks, with the rule name at the end. Put the cursor on one
+and press Enter to go to it; LINT N then goes to the next one, BACK
+returns. LINT W lists only the warnings.
+:P.The rules (RPG IV, fixed and free form)&colon.
+:PARML.
+:PT.UNUSED (W)
+:PD.A field, constant, data structure, prototype, procedure,
+subroutine or SQL cursor defined in this source and never used; a
+parameter never used (I). Exported procedures are not reported, nor are
+definitions in a source without calculations (a copy member).
+:PT.SHADOW (W)
+:PD.A local name of a procedure hides a global name (also one from a
+/COPY member)&colon. the procedure cannot reach the global one and a
+reader can mix them up.
+:PT.COPY (W)
+:PD.A /COPY or /INCLUDE member or stream file that is not found.
+:PT.SQLCHK (W)
+:PD.An embedded SELECT INTO, FETCH, INSERT, UPDATE, DELETE, OPEN, CALL,
+MERGE, VALUES, PREPARE or EXECUTE that none of the next two statements
+checks (SQLCODE, SQLSTATE or anything named SQL...). Not checked when
+the source uses WHENEVER.
+:PT.SELALL (I)
+:PD.SELECT * in embedded SQL.
+:PT.OLDOP (I, W for GOTO, TAG, CABxx)
+:PD.A fixed-form operation code with a free-form equivalent, and what
+to use instead.
+:PT.NUMIND (I)
+:PD.Numbered indicators (*IN01-*IN99, conditioning or resulting
+indicators).
+:PT.NEST (I)
+:PD.IF, DO, FOR, SELECT and MONITOR nested more than 5 levels.
+:PT.LITDUP (I)
+:PD.The same literal of 3 or more characters written 3 or more times.
+:PT.GLOBSR (I)
+:PD.Subroutines outside the procedures in a source that has
+procedures.
+:PT.CONSTCASE (I)
+:PD.Constant names that are not in capitals.
+:EPARML.
+:P.SET LINTOFF rule rule... switches rules off (kept in the session
+defaults file), SET LINTOFF *NONE switches all of them on again.
+:EHELP.
+.*==================================================================
+.* Find/Change Options
+.*==================================================================
+:HELP NAME='SEEU/FINDCHG'.Find/Change options - Help
+:XH3.Find/Change Options display
+:P.The options of FIND and CHANGE. Enter keeps them, F16 finds, F17
+changes; afterwards F16 and F17 on the Edit display repeat.
+:IMHELP NAME='SEEU/FINDCHG/FIND'.
+:IMHELP NAME='SEEU/FINDCHG/CHANGE'.
+:IMHELP NAME='SEEU/FINDCHG/COLS'.
+:IMHELP NAME='SEEU/FINDCHG/OCC'.
+:IMHELP NAME='SEEU/FINDCHG/RECS'.
+:IMHELP NAME='SEEU/FINDCHG/MATCH'.
+:IMHELP NAME='SEEU/FINDCHG/SHIFT'.
+:EHELP.
+:HELP NAME='SEEU/FINDCHG/FIND'.Find - Help
+:XH4.Find
+:P.The string to find, as it is typed (no apostrophes needed). *ERR
+finds the records with errors.
+:EHELP.
+:HELP NAME='SEEU/FINDCHG/CHANGE'.Change - Help
+:XH4.Change
+:P.The string that replaces the one found; blank removes it.
+:EHELP.
+:HELP NAME='SEEU/FINDCHG/COLS'.Columns - Help
+:XH4.From column number, To column number
+:P.The positions of the records that are searched; blank To column
+means up to the end of the record.
+:EHELP.
+:HELP NAME='SEEU/FINDCHG/OCC'.Occurrences - Help
+:XH4.Occurrences to process
+:P.1 the next one, 2 all of them, 3 the previous one.
+:EHELP.
+:HELP NAME='SEEU/FINDCHG/RECS'.Records to search - Help
+:XH4.Records to search
+:P.1 all records, 2 only excluded ones, 3 only those not excluded.
+:EHELP.
+:HELP NAME='SEEU/FINDCHG/MATCH'.Kind of match - Help
+:XH4.Kind of match
+:P.1 the case must be the same, 2 the case is ignored.
+:EHELP.
+:HELP NAME='SEEU/FINDCHG/SHIFT'.Allow data shift - Help
+:XH4.Allow data shift
+:P.Y moves the rest of the record when the strings differ in length.
+:EHELP.
+.*==================================================================
+.* Browse/Copy Options and System Command
+.*==================================================================
+:HELP NAME='SEEU/BROWSECOPY'.Browse/Copy options - Help
+:XH3.Browse/Copy Options display
+:P.Opens another member or stream file in a browse session. There,
+type C, Cn or CC on the records to copy and press Enter&colon. they go to
+the clipboard and SEEU returns to the edit session. Then A, B or O
+on a record of the edit session places them (when a target was typed
+before F15 they are placed at once). F3 leaves the browse session
+without copying.
+:IMHELP NAME='SEEU/BROWSECOPY/SEL'.
+:IMHELP NAME='SEEU/BROWSECOPY/ALL'.
+:IMHELP NAME='SEEU/BROWSECOPY/MBR'.
+:IMHELP NAME='SEEU/BROWSECOPY/STMF'.
+:EHELP.
+:HELP NAME='SEEU/BROWSECOPY/SEL'.Selection - Help
+:XH4.Selection
+:P.1 a member, 2 a stream file.
+:EHELP.
+:HELP NAME='SEEU/BROWSECOPY/ALL'.Copy all records - Help
+:XH4.Copy all records
+:P.Y puts all records in the clipboard without showing them.
+:EHELP.
+:HELP NAME='SEEU/BROWSECOPY/MBR'.Member, file, library - Help
+:XH4.Browse/copy member, File, Library
+:P.The member to browse; *LIBL or blank searches the library list.
+:EHELP.
+:HELP NAME='SEEU/BROWSECOPY/STMF'.Stream file - Help
+:XH4.Stream file
+:P.The full path of the stream file to browse (Selection 2).
+:EHELP.
+:HELP NAME='SEEU/SYSCMD'.System command - Help
+:XH3.System Command display
+:P.Type a CL command and press Enter to run it; F4 or a question mark
+in front of a parameter prompts it, F9 retrieves the commands run
+before. The message of the command is shown at the bottom. F12 goes
+back to the editor.
+:EHELP.
+:EPNLGRP.

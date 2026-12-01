@@ -1,0 +1,1089 @@
+**FREE
+//=====================================================================
+// SEEU - shared declarations (copy member of every module)
+//   constants, templates and API prototypes used by more than one
+//   module; globals: EXPORTed by module SEEU (SEEU_OWNER defined),
+//   IMPORTed by the others; prototypes of the exported procedures.
+//=====================================================================
+/if defined(SEEU_INC)
+/eof
+/endif
+/define SEEU_INC
+
+//--- limits ----------------------------------------------------------
+dcl-c MAXL 262000;          // records in one edit session
+dcl-c MAXT 4096;            // characters in one record
+
+//--- AID codes -------------------------------------------------------
+dcl-c AENTER x'F1';
+dcl-c AHELP x'F3';
+dcl-c APGUP x'F4';
+dcl-c APGDN x'F5';
+dcl-c AF1 x'31';
+dcl-c AF3 x'33';
+dcl-c AF4 x'34';
+dcl-c AF5 x'35';
+dcl-c AF9 x'39';
+dcl-c AF11 x'3B';
+dcl-c AF12 x'3C';
+dcl-c AF16 x'B4';
+dcl-c AF17 x'B5';
+dcl-c AF22 x'BA';
+dcl-c AF23 x'BB';
+
+//--- screen attributes -----------------------------------------------
+dcl-c AGRN x'20';
+dcl-c AWHT x'22';
+dcl-c AGRNUL x'24';
+dcl-c ABLU x'3A';
+
+//--- field format words ----------------------------------------------
+dcl-c FFWALPHA 16384;       // x'4000'
+dcl-c FFWMONO 32;           // x'0020' monocase
+
+//--- characters ------------------------------------------------------
+dcl-c UPPERS 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+dcl-c LOWERS 'abcdefghijklmnopqrstuvwxyz';
+dcl-c DIGITS '0123456789';
+dcl-c QUOTE '''';
+
+//--- templates -------------------------------------------------------
+dcl-ds ErrC_t qualified template;
+  prov int(10);
+  avail int(10);
+end-ds;
+
+dcl-ds ErrX_t qualified template;
+  prov int(10);
+  avail int(10);
+  msgid char(7);
+  rsv char(1);
+  data char(240);
+end-ds;
+
+// Qsn_Read_Inf_T
+dcl-ds RI_t qualified template;
+  bret int(10) pos(1);
+  bavl int(10) pos(5);
+  dta pointer pos(17);
+  flddta pointer pos(33);
+  dtalen int(10) pos(49);
+  flddtalen int(10) pos(53);
+  nflds int(10) pos(57);
+  readlen int(10) pos(61);
+  row int(10) pos(65);
+  col int(10) pos(69);
+  aid char(1) pos(73);
+  rsv2 char(7) pos(74);
+end-ds;
+
+// Qsn_Fld_Inf_T
+dcl-ds FI_t qualified template;
+  bret int(10) pos(1);
+  bavl int(10) pos(5);
+  type char(1) pos(9);
+  row int(10) pos(10);
+  col int(10) pos(14);
+  len int(10) pos(18);
+  rsv char(11) pos(22);
+  data pointer pos(33);
+end-ds;
+
+// one record of the edit buffer
+dcl-ds LN_t qualified template;
+  txt pointer pos(1);        // text
+  msg pointer pos(17);       // syntax / verify message (char(132))
+  len int(10) pos(33);       // length of the text
+  seq int(10) pos(37);       // sequence number x 100
+  dat int(10) pos(41);       // change date YYMMDD
+  cap int(10) pos(45);       // bytes allocated for the text
+  mlen int(10) pos(49);      // length of the message
+  lcmd char(8) pos(53);      // pending line command
+  chg char(1) pos(61);       // '1' = changed in this session
+  excl char(1) pos(62);      // '1' = excluded
+  kind char(1) pos(63);      // ' ' data, 'I' insert (repeat), 'J' insert,
+                             // 'F' format / columns line (temporary)
+  flag char(1) pos(64);      // 'T' = typed into, work flag
+end-ds;
+
+// block structure of a record (blkScan)
+dcl-ds BS_t qualified template;
+  role char(1);              // O opens, M middle, C closes a block
+  typ char(4);               // IF DO FOR SL WH MON SR PROC PI PR DS ...
+  knd char(1);               // S statement start, K continuation,
+                             // X fixed spec, C comment, B blank, D dir.
+  lvl int(10);               // block level of the record
+  mate int(10);              // partner: next middle / end / start
+  encl int(10);              // start of the block the record is in
+  first int(10);             // first record of the statement
+  dAfter int(10);            // block level after the record
+end-ds;
+dcl-pr QCAPCMD extpgm('QCAPCMD');
+  src char(32702) const options(*varsize);
+  srclen int(10) const;
+  opt char(20) const;
+  optlen int(10) const;
+  optfmt char(8) const;
+  chg char(32702) options(*varsize);
+  chgavl int(10) const;
+  chglen int(10);
+  err likeds(ErrX_t);
+end-pr;
+dcl-pr memmove pointer extproc('memmove');
+  dst pointer value;
+  src pointer value;
+  n uns(10) value;
+end-pr;
+dcl-pr ifsOpen int(10) extproc('open');
+  path pointer value options(*string);
+  flags int(10) value;
+  mode uns(10) value options(*nopass);
+  conv uns(10) value options(*nopass);
+  txtc uns(10) value options(*nopass);
+end-pr;
+dcl-pr ifsWrite int(10) extproc('write');
+  fd int(10) value;
+  buf pointer value;
+  n uns(10) value;
+end-pr;
+dcl-pr ifsClose int(10) extproc('close');
+  fd int(10) value;
+end-pr;
+dcl-pr ifsAccess int(10) extproc('access');
+  path pointer value options(*string);
+  amode int(10) value;
+end-pr;
+dcl-c O_WRONLY 2;
+dcl-c O_CREAT 8;
+dcl-c O_CCSID 32;
+dcl-c O_TRUNC 64;
+dcl-c O_TEXTDATA 16777216;
+dcl-c O_TEXT_CREAT 33554432;
+
+// LINT findings
+dcl-ds LF_t qualified template;
+  idx int(10);
+  key int(10);
+  sev char(1);
+  code varchar(10);
+  txt varchar(200);
+end-ds;
+
+dcl-ds PSDS psds qualified;
+  pgm char(10) pos(1);
+  excId char(7) pos(40);
+  lib char(10) pos(81);
+  excData char(80) pos(91);
+  user char(10) pos(358);
+end-ds;
+dcl-c R4FREE1 ' ACQ BEGSR CALLP CHAIN CLEAR CLOSE COMMIT DATA-GEN +
+DATA-INTO DEALLOC DELETE DOU DOW DSPLY DUMP ELSE ELSEIF ENDDO ENDFOR +
+ENDIF ENDMON ENDSL ENDSR EVAL EVALR EVAL-CORR EXCEPT EXFMT EXSR FEOD +
+FOR FOR-EACH FORCE IF IN ITER LEAVE LEAVESR MONITOR NEXT ON-ERROR +
+ON-EXCP ON-EXIT OPEN OTHER OUT POST READ READC READE READP READPE ';
+dcl-c R4FREE2 ' REL RESET RETURN ROLBK SELECT SETGT SETLL SND-MSG +
+SORTA TEST UNLOCK UPDATE WHEN WHEN-IN WHEN-IS WRITE XML-INTO XML-SAX +
+CTL-OPT DCL-F DCL-S DCL-C DCL-DS DCL-PR DCL-PI DCL-PROC DCL-SUBF +
+DCL-PARM DCL-ENUM END-DS END-PR END-PI END-PROC END-ENUM EXEC ';
+
+// the source being edited (one per tab, see module SEEUTAB)
+dcl-ds S_t qualified template;
+  pLN pointer;
+  nL int(10);
+  capL int(10);
+  stmf ind;
+  path varchar(512);
+  lib char(10);
+  file char(10);
+  mbr char(10);
+  srcType char(10);
+  text char(50);
+  maxLen int(10);
+  fccsid int(10);
+  browse ind;
+  changed ind;
+  isNew ind;
+  crlf ind;
+  locked ind;
+  top int(10);
+  left int(10);
+  bodCmd char(8);
+  eodCmd char(8);
+  lang char(3);
+  csrIdx int(10);
+  csrCol int(10);
+  csrCmd ind;
+  showDate ind;
+  cancelAsk ind;
+  isSub ind;
+  nested ind;                // a /COPY member opened from a source
+  bad int(10);
+  verified ind;
+  skel varchar(4096);
+end-ds;
+// undo and redo state of a source (module SEEUSYM)
+dcl-ds UD_t qualified template;
+  curP pointer;
+  curL int(10);
+  curGen int(10);
+  nextGen int(10);
+  savedGen int(10);
+  nU int(10);
+  uP pointer dim(100);
+  uL int(10) dim(100);
+  uG int(10) dim(100);
+  nR int(10);
+  rP pointer dim(100);
+  rL int(10) dim(100);
+  rG int(10) dim(100);
+  bytes int(10);
+end-ds;
+
+//--- global state --------------------------------------------------
+/if defined(SEEU_OWNER)
+dcl-ds ErrX likeds(ErrX_t) inz export;
+dcl-ds FI likeds(FI_t) inz export;
+// the edit buffer of the current session
+dcl-s pLN pointer inz(*null) export;
+dcl-s nL int(10) inz(0) export;
+dcl-s capL int(10) inz(0) export;
+dcl-ds LN likeds(LN_t) dim(262000) based(pLN);
+// clipboards: K = copy/move inside a session, U = from Browse/Copy
+dcl-s pCK pointer inz(*null) export;
+dcl-s nCK int(10) inz(0) export;
+dcl-ds CK likeds(LN_t) dim(262000) based(pCK);
+dcl-s pCU pointer inz(*null) export;
+dcl-s nCU int(10) inz(0) export;
+dcl-ds CU likeds(LN_t) dim(262000) based(pCU);
+dcl-s pTB pointer export;
+dcl-s TB char(32767) based(pTB);
+dcl-s pMB pointer export;
+dcl-s MB char(132) based(pMB);
+// the session
+dcl-ds S likeds(S_t) inz(*likeds) export;
+// session defaults (F13 / SET)
+dcl-ds D qualified inz export;
+  roll char(4) inz('F');
+  caps ind inz(*off);
+  syntax ind inz(*on);
+  full ind inz(*off);
+  match ind inz(*off);
+  shift ind inz(*on);
+  color ind inz(*on);
+  dsp char(4) inz('*DFT');
+  tabw int(10) inz(8);
+  clFmt ind inz(*on);
+  enter char(1) inz('N');    // Enter in free-form code: N new line, S SEU
+  indw int(10) inz(2);       // indentation step, 0 = none
+  mhl char(1) inz('1');      // F18 highlight: 0 none, 1 bright,
+                             // 2 underline, 3 reverse, 4 turquoise
+  lintOff varchar(120) inz(''); // LINT rules switched off
+end-ds;
+// find / change options (F14)
+dcl-ds FC qualified inz export;
+  fstr varchar(80);
+  cstr varchar(80);
+  fromCol int(10) inz(1);
+  toCol int(10) inz(0);
+  occ char(1) inz('1');
+  recs char(1) inz('1');
+  dir char(1) inz('N');
+end-ds;
+dcl-s scrMode char(1) inz('3') export;
+dcl-s hwMode char(1) inz(' ') export;
+dcl-s rows int(10) inz(24) export;
+dcl-s cols int(10) inz(80) export;
+dcl-s ds4ok ind inz(*off) export;
+dcl-s dTop int(10) export;
+dcl-s dRows int(10) export;
+dcl-s W int(10) export;
+dcl-s aid char(1) export;
+dcl-s cRow int(10) export;
+dcl-s cCol int(10) export;
+dcl-s fN int(10) export;
+dcl-s fRow int(10) dim(90) export;
+dcl-s fCol int(10) dim(90) export;
+dcl-s fDta varchar(640) dim(90) export;
+dcl-s rIdx int(10) dim(30) export;
+dcl-s rKind char(1) dim(30) export;
+dcl-s rLen int(10) dim(30) export;
+dcl-s msg varchar(240) export;
+dcl-s keySet int(10) inz(0) export;
+dcl-s today int(10) export;
+dcl-s pgmLib char(10) export;
+dcl-s jobCcsid int(10) inz(37) export;
+// characters that are not the same in every EBCDIC CCSID, as the job
+// sees them (ccsInit): SEEU's own literals never hold them, so one
+// object works on systems of any CCSID
+dcl-s NAMEX varchar(4) export;     // the special name characters # $ @ _
+dcl-s TILDE varchar(1) export;     // ~
+dcl-s CMPV varchar(16) export;     // # $ @ _ ~ [ ] { } | as compiled
+dcl-s RUNV varchar(16) export;     // the same characters in the job CCSID
+dcl-s userName char(10) export;
+dcl-s homeDir varchar(128) export;
+dcl-s done ind export;
+dcl-s promptIdx int(10) export;
+dcl-s promptFmt varchar(4) export;
+dcl-s ipIdx int(10) export;
+dcl-s ipFmt varchar(4) export;
+dcl-s fmtSelIdx int(10) export;
+dcl-s prvFile varchar(21) export;
+dcl-s prvMbr char(10) export;
+dcl-s prvStmf varchar(512) export;
+dcl-s lastMsgId char(7) export;
+dcl-s ffNow ind export;
+dcl-s pBS pointer inz(*null) export;
+dcl-ds BS likeds(BS_t) dim(262000) based(pBS);
+dcl-s bsOk ind inz(*off) export;
+// records of the group shown bright after F18 (until the next key)
+dcl-s hlN int(10) inz(0) export;
+dcl-s hlTgt int(10) inz(0) export;
+dcl-s cmdPre varchar(160) export;
+// symbols of the source and of its /COPY members
+dcl-ds SY qualified dim(4000) export;
+  nm varchar(64);
+  nu varchar(64);
+  knd char(2);
+  idx int(10);
+  scope int(10);             // procedure start, 0 global, -1 prototype
+  par varchar(128);          // data structure (path a.b of nested ones),
+                             // procedure or prototype
+  def varchar(200);
+  cpy int(10);               // 0 = this source, else CP entry
+  cidx int(10);              // record in the copy member
+  nxt int(10);               // next symbol with the same hash
+  uses int(10);              // LINT: uses counted
+end-ds;
+dcl-s nSY int(10) export;
+dcl-ds CP qualified dim(30) export;
+  stmf ind;
+  lib char(10);
+  file char(10);
+  mbr char(10);
+  path varchar(512);
+  label varchar(530);
+end-ds;
+dcl-s bgOnly ind inz(*off) export;
+dcl-ds RW qualified dim(500) export;
+  sq zoned(6: 2);
+  dt zoned(6: 0);
+  tx varchar(4096);
+end-ds;
+/else
+dcl-ds ErrX likeds(ErrX_t) import;
+dcl-ds FI likeds(FI_t) import;
+dcl-s pLN pointer import;
+dcl-s nL int(10) import;
+dcl-s capL int(10) import;
+dcl-ds LN likeds(LN_t) dim(262000) based(pLN);
+dcl-s pCK pointer import;
+dcl-s nCK int(10) import;
+dcl-ds CK likeds(LN_t) dim(262000) based(pCK);
+dcl-s pCU pointer import;
+dcl-s nCU int(10) import;
+dcl-ds CU likeds(LN_t) dim(262000) based(pCU);
+dcl-s pTB pointer import;
+dcl-s TB char(32767) based(pTB);
+dcl-s pMB pointer import;
+dcl-s MB char(132) based(pMB);
+dcl-ds S likeds(S_t) import;
+dcl-ds D qualified import;
+  roll char(4);
+  caps ind;
+  syntax ind;
+  full ind;
+  match ind;
+  shift ind;
+  color ind;
+  dsp char(4);
+  tabw int(10);
+  clFmt ind;
+  enter char(1);    // Enter in free-form code: N new line, S SEU
+  indw int(10);       // indentation step, 0 = none
+  mhl char(1);      // F18 highlight: 0 none, 1 bright,
+                             // 2 underline, 3 reverse, 4 turquoise
+  lintOff varchar(120); // LINT rules switched off
+end-ds;
+dcl-ds FC qualified import;
+  fstr varchar(80);
+  cstr varchar(80);
+  fromCol int(10);
+  toCol int(10);
+  occ char(1);
+  recs char(1);
+  dir char(1);
+end-ds;
+dcl-s scrMode char(1) import;
+dcl-s hwMode char(1) import;
+dcl-s rows int(10) import;
+dcl-s cols int(10) import;
+dcl-s ds4ok ind import;
+dcl-s dTop int(10) import;
+dcl-s dRows int(10) import;
+dcl-s W int(10) import;
+dcl-s aid char(1) import;
+dcl-s cRow int(10) import;
+dcl-s cCol int(10) import;
+dcl-s fN int(10) import;
+dcl-s fRow int(10) dim(90) import;
+dcl-s fCol int(10) dim(90) import;
+dcl-s fDta varchar(640) dim(90) import;
+dcl-s rIdx int(10) dim(30) import;
+dcl-s rKind char(1) dim(30) import;
+dcl-s rLen int(10) dim(30) import;
+dcl-s msg varchar(240) import;
+dcl-s keySet int(10) import;
+dcl-s today int(10) import;
+dcl-s pgmLib char(10) import;
+dcl-s jobCcsid int(10) import;
+dcl-s NAMEX varchar(4) import;
+dcl-s TILDE varchar(1) import;
+dcl-s CMPV varchar(16) import;
+dcl-s RUNV varchar(16) import;
+dcl-s userName char(10) import;
+dcl-s homeDir varchar(128) import;
+dcl-s done ind import;
+dcl-s promptIdx int(10) import;
+dcl-s promptFmt varchar(4) import;
+dcl-s ipIdx int(10) import;
+dcl-s ipFmt varchar(4) import;
+dcl-s fmtSelIdx int(10) import;
+dcl-s prvFile varchar(21) import;
+dcl-s prvMbr char(10) import;
+dcl-s prvStmf varchar(512) import;
+dcl-s lastMsgId char(7) import;
+dcl-s ffNow ind import;
+dcl-s pBS pointer import;
+dcl-ds BS likeds(BS_t) dim(262000) based(pBS);
+dcl-s bsOk ind import;
+dcl-s hlN int(10) import;
+dcl-s hlTgt int(10) import;
+dcl-s cmdPre varchar(160) import;
+dcl-ds SY qualified dim(4000) import;
+  nm varchar(64);
+  nu varchar(64);
+  knd char(2);
+  idx int(10);
+  scope int(10);             // procedure start, 0 global, -1 prototype
+  par varchar(128);          // data structure (path a.b of nested ones),
+                             // procedure or prototype
+  def varchar(200);
+  cpy int(10);               // 0 = this source, else CP entry
+  cidx int(10);              // record in the copy member
+  nxt int(10);               // next symbol with the same hash
+  uses int(10);              // LINT: uses counted
+end-ds;
+dcl-s nSY int(10) import;
+dcl-ds CP qualified dim(30) import;
+  stmf ind;
+  lib char(10);
+  file char(10);
+  mbr char(10);
+  path varchar(512);
+  label varchar(530);
+end-ds;
+dcl-s bgOnly ind import;
+dcl-ds RW qualified dim(500) import;
+  sq zoned(6: 2);
+  dt zoned(6: 0);
+  tx varchar(4096);
+end-ds;
+/endif
+
+//--- procedures exported by the modules ------------------------------
+// module SEEUUTL
+dcl-pr parLast varchar(64);
+    par varchar(128) const;
+end-pr;
+dcl-pr ccsInit;
+end-pr;
+dcl-pr rtx varchar(4096);
+    s varchar(4096) const;
+end-pr;
+dcl-pr up varchar(4096);
+    s varchar(4096) const;
+end-pr;
+dcl-pr n2s varchar(20);
+    n int(20) const;
+end-pr;
+dcl-pr isNum ind;
+    s varchar(64) const;
+end-pr;
+dcl-pr toInt int(10);
+    s varchar(64) const;
+    dft int(10) const;
+end-pr;
+dcl-pr padR varchar(4096);
+    s varchar(4096) const;
+    n int(10) const;
+end-pr;
+dcl-pr blanks varchar(4096);
+    n int(10) const;
+end-pr;
+dcl-pr rjust varchar(64);
+    s varchar(64) const;
+    n int(10) const;
+end-pr;
+dcl-pr sub varchar(4096);
+    s varchar(4096) const;
+    from int(10) const;
+    len int(10) const;
+end-pr;
+dcl-pr ovl varchar(4096);
+    s varchar(4096) const;
+    from int(10) const;
+    t varchar(4096) const;
+end-pr;
+dcl-pr ymdToday int(10);
+end-pr;
+dcl-pr seqTxt char(7);
+    i int(10) const;
+end-pr;
+dcl-pr datTxt char(7);
+    i int(10) const;
+end-pr;
+dcl-pr seqParse int(10);
+    s varchar(20) const;
+end-pr;
+dcl-pr cl ind;
+    c varchar(3000) const;
+end-pr;
+dcl-pr msgText varchar(240);
+    id char(7) const;
+    dta varchar(512) const;
+    msgf char(20) const options(*nopass);
+end-pr;
+dcl-pr lnEnsure ind;
+    need int(10) const;
+end-pr;
+dcl-pr lnIns ind;
+    p int(10) const;
+    k int(10) const;
+end-pr;
+dcl-pr lnFree1;
+    i int(10) const;
+end-pr;
+dcl-pr lnDel;
+    p int(10) const;
+    k int(10) const;
+end-pr;
+dcl-pr lnFreeAll;
+end-pr;
+dcl-pr lnGet varchar(4096);
+    i int(10) const;
+end-pr;
+dcl-pr lnSet;
+    i int(10) const;
+    t varchar(4096) const;
+    keep ind const options(*nopass);
+end-pr;
+dcl-pr lnMsg varchar(132);
+    i int(10) const;
+end-pr;
+dcl-pr lnSetMsg;
+    i int(10) const;
+    m varchar(240) const;
+end-pr;
+dcl-pr touch;
+    i int(10) const;
+end-pr;
+dcl-pr clipClear;
+    which char(1) const;
+end-pr;
+dcl-pr clipAdd;
+    which char(1) const;
+    t varchar(4096) const;
+    dat int(10) const;
+end-pr;
+dcl-pr clipGet varchar(4096);
+    which char(1) const;
+    j int(10) const;
+end-pr;
+dcl-pr clipPaste int(10);
+    which char(1) const;
+    p int(10) const;
+    times int(10) const;
+end-pr;
+dcl-pr reseqAll;
+    start int(10) const;
+    inc int(10) const;
+end-pr;
+dcl-pr seqAssign;
+    p int(10) const;
+    k int(10) const;
+end-pr;
+dcl-pr findSeq int(10);
+    v int(10) const;
+end-pr;
+dcl-pr nRecs varchar(20);
+    n int(10) const;
+end-pr;
+dcl-pr recWidth int(10);
+end-pr;
+// module SEEUSCR
+dcl-pr scrInit;
+end-pr;
+dcl-pr scrEnd;
+end-pr;
+dcl-pr setMode;
+    m char(1) const;
+end-pr;
+dcl-pr geom;
+end-pr;
+dcl-pr sBegin;
+end-pr;
+dcl-pr sText;
+    row int(10) const;
+    col int(10) const;
+    txt varchar(400) const;
+    attr char(1) const;
+end-pr;
+dcl-pr sField;
+    row int(10) const;
+    col int(10) const;
+    len int(10) const;
+    txt varchar(640) const;
+    mono char(1) const;
+    color char(1) const;
+    ffw uns(5) const;
+end-pr;
+dcl-pr sCursor;
+    row int(10) const;
+    col int(10) const;
+end-pr;
+dcl-pr sGo;
+end-pr;
+dcl-pr busy;
+    t varchar(200) const;
+end-pr;
+dcl-pr help;
+    mods varchar(600) const;      // module names separated by blanks
+    ctx varchar(32) const;        // contextual module
+end-pr;
+// module SEEUIO
+dcl-pr langOf char(3);
+    typ char(10) const;
+end-pr;
+dcl-pr capsDefault ind;
+    lang char(3) const;
+end-pr;
+dcl-pr libOf char(10);
+    lib char(10) const;
+    file char(10) const;
+end-pr;
+dcl-pr libOfMbr char(10);
+    file char(10) const;
+    mbr char(10) const;
+end-pr;
+dcl-pr copyMiss varchar(200);
+    file char(10) const;
+    mbr char(10) const;
+end-pr;
+dcl-pr fileInfo ind;
+    lib char(10) const;
+    file char(10) const;
+    dlen int(10);
+    ccsid int(10);
+end-pr;
+dcl-pr mbrInfo ind;
+    lib char(10) const;
+    file char(10) const;
+    mbr char(10) const;
+    typ char(10);
+    txt char(50);
+end-pr;
+dcl-pr qq varchar(200);
+    s varchar(100) const;
+end-pr;
+dcl-pr lockMbr ind;
+end-pr;
+dcl-pr unlockMbr;
+end-pr;
+dcl-pr loadMember ind;
+end-pr;
+dcl-pr saveMember ind;
+    lib char(10) const;
+    file char(10) const;
+    mbr char(10) const;
+    typ char(10) const;
+    txt char(50) const;
+end-pr;
+dcl-pr errnoTxt varchar(120);
+end-pr;
+dcl-pr loadStmf ind;
+end-pr;
+dcl-pr saveStmf ind;
+    path varchar(512) const;
+    newCcsid int(10) const;
+end-pr;
+dcl-pr rcLoad;
+end-pr;
+dcl-pr yn char(1);
+    b ind const;
+end-pr;
+dcl-pr rcSave;
+end-pr;
+// module SEEUSYN
+dcl-pr inList ind;
+    lst varchar(2000) const;
+    w varchar(64) const;
+end-pr;
+dcl-pr isFF ind;
+end-pr;
+dcl-pr ctdStart int(10);
+    ff ind const;
+end-pr;
+dcl-pr r4Kind char(1);
+    i int(10) const;
+    ff ind const;
+    code varchar(4096);
+end-pr;
+dcl-pr endsStmt ind;
+    code varchar(4096) const;
+end-pr;
+dcl-pr firstWord varchar(64);
+    s varchar(4096) const;
+end-pr;
+dcl-pr clStrip varchar(4096);
+    t varchar(4096) const;
+end-pr;
+dcl-pr clCont ind;
+    t varchar(4096) const;
+end-pr;
+dcl-pr chkLine;
+    i int(10) const;
+end-pr;
+dcl-pr canCheck ind;
+end-pr;
+dcl-pr chkAll int(10);
+end-pr;
+dcl-pr lineClass char(1);
+    i int(10) const;
+end-pr;
+dcl-pr fmtCode varchar(4);
+    i int(10) const;
+end-pr;
+dcl-pr ruler varchar(4096);
+    n int(10) const;
+end-pr;
+dcl-pr fmtLine varchar(4096);
+    code varchar(4) const;
+end-pr;
+dcl-pr promptTab varchar(2000);
+    code varchar(4) const;
+end-pr;
+dcl-pr fmtList varchar(400);
+end-pr;
+// module SEEUEDT
+dcl-pr nKeySets int(10);
+end-pr;
+dcl-pr baseName varchar(512);
+    p varchar(512) const;
+end-pr;
+dcl-pr dirName varchar(512);
+    p varchar(512) const;
+end-pr;
+dcl-pr advance int(10);
+    e0 int(10) const;
+    k int(10) const;
+end-pr;
+dcl-pr back int(10);
+    e0 int(10) const;
+    k int(10) const;
+end-pr;
+dcl-pr showRec;
+    i int(10) const;
+end-pr;
+dcl-pr editRender;
+    cmdPre varchar(160) const;
+end-pr;
+dcl-pr parseLcmd ind;
+    c varchar(8) const;
+    op varchar(4);
+    n int(10);
+    fmt varchar(4);
+end-pr;
+dcl-pr seqCmd;
+    r int(10) const;
+    inp char(7) const;
+end-pr;
+dcl-pr partner int(10);
+    i int(10) const;
+    op varchar(4) const;
+end-pr;
+dcl-pr insTemp;
+    p int(10) const;
+    k int(10) const;
+    kind char(1) const;
+    txt varchar(4096) const;
+end-pr;
+dcl-pr insFmt;
+    p int(10) const;
+    code varchar(4) const;
+end-pr;
+dcl-pr runLineCmds;
+end-pr;
+dcl-pr doRoll;
+    down ind const;
+    curIdx int(10) const;
+end-pr;
+dcl-pr doShift;
+    right ind const;
+    curCol int(10) const;
+end-pr;
+// module SEEUPNL
+dcl-pr exitPanel ind;
+end-pr;
+dcl-pr defaultsPanel;
+end-pr;
+dcl-pr doFind ind;
+    fs varchar(80) const;
+    dir char(1) const;
+    curIdx int(10) const;
+    curCol int(10) const;
+end-pr;
+dcl-pr doChange;
+    f varchar(80) const;
+    c varchar(80) const;
+    dir char(1) const;
+    curIdx int(10) const;
+    curCol int(10) const;
+end-pr;
+dcl-pr syntaxMarked;
+end-pr;
+dcl-pr findPanel;
+    curIdx int(10) const;
+    curCol int(10) const;
+end-pr;
+dcl-pr seuCmd;
+    c varchar(160) const;
+    curIdx int(10) const;
+    curCol int(10) const;
+end-pr;
+dcl-pr writeTmpStmf ind;
+    path varchar(512) const;
+end-pr;
+dcl-pr verify;
+end-pr;
+dcl-pr selectFmt varchar(4);
+    cur varchar(4) const;
+end-pr;
+dcl-pr promptLine ind;
+    i int(10) const;
+    code0 varchar(4) const;
+end-pr;
+dcl-pr promptInsert;
+    i0 int(10) const;
+    fmt varchar(4) const;
+end-pr;
+dcl-pr sysCmd;
+end-pr;
+dcl-pr browseCopy;
+end-pr;
+dcl-pr browseCopyPanel;
+end-pr;
+// module SEEU
+dcl-pr editLoop;
+end-pr;
+dcl-pr sndEsc;
+    t varchar(400) const;
+end-pr;
+dcl-pr sndInfo;
+    t varchar(400) const;
+end-pr;
+dcl-pr extType char(10);
+    path varchar(512) const;
+end-pr;
+// module SEEUBLK
+dcl-pr stmtFrom varchar(4096);
+    i int(10) const;
+    ff ind const;
+end-pr;
+dcl-pr blkScan;
+end-pr;
+dcl-pr firstCol int(10);
+    i int(10) const;
+end-pr;
+dcl-pr freeCtx ind;
+    i int(10) const;
+end-pr;
+dcl-pr doIndent;
+    stepTxt varchar(160) const;
+end-pr;
+dcl-pr autoDedent;
+end-pr;
+dcl-pr enterLine ind;
+    i int(10) const;
+    pos int(10) const;
+    typed ind const;
+end-pr;
+dcl-pr doMatch;
+    i int(10) const;
+end-pr;
+dcl-pr mhlAttr char(1);
+    target ind const;
+end-pr;
+dcl-pr isHl ind;
+    i int(10) const;
+end-pr;
+dcl-pr showIdx;
+    i int(10) const;
+end-pr;
+dcl-pr blkCheck int(10);
+end-pr;
+dcl-pr word2 varchar(64);
+    st varchar(4096) const;
+end-pr;
+dcl-pr inDecl ind;
+    i int(10) const;
+end-pr;
+dcl-pr outline ind;
+end-pr;
+// module SEEUSYM
+dcl-pr undoFree;
+end-pr;
+dcl-pr undoReset;
+end-pr;
+dcl-pr undoCommit;
+end-pr;
+dcl-pr undoSaved;
+end-pr;
+dcl-pr doUndo;
+    redo ind const;
+    times int(10) const;
+end-pr;
+dcl-pr plClear;
+end-pr;
+dcl-pr plAdd;
+    t varchar(200) const;
+    idx int(10) const;
+    key varchar(64) const options(*nopass);
+    atr char(1) const options(*nopass);
+end-pr;
+dcl-pr popList int(10);
+    title varchar(80) const;
+    keys varchar(132) const;
+    pick ind const;
+    hlp varchar(32) const options(*nopass);
+end-pr;
+dcl-pr isNameCh ind;
+    c char(1) const;
+end-pr;
+dcl-pr kindName varchar(40);
+    k char(2) const;
+end-pr;
+dcl-pr procOf int(10);
+    i int(10) const;
+end-pr;
+dcl-pr copyOf ind;
+    i int(10) const;
+    isStmf ind;
+    lib char(10);
+    file char(10);
+    mbr char(10);
+    path varchar(512);
+end-pr;
+dcl-pr symBuild;
+end-pr;
+dcl-pr pushJump;
+end-pr;
+dcl-pr jumpBack;
+end-pr;
+dcl-pr gotoRec;
+    i int(10) const;
+end-pr;
+dcl-pr symKey;
+    i int(10) const;
+    col int(10) const;
+end-pr;
+dcl-pr freeCode ind;
+    i int(10) const;
+end-pr;
+dcl-pr complete;
+    i int(10) const;
+    col int(10) const;
+end-pr;
+// module SEEULNT
+dcl-pr lint;
+    opt varchar(20) const;
+end-pr;
+// module SEEUSYM (tabs)
+dcl-pr undoGet;
+  u likeds(UD_t);
+end-pr;
+dcl-pr undoPut;
+  u likeds(UD_t) const;
+end-pr;
+dcl-pr symReset;
+end-pr;
+// module SEEU
+dcl-pr srcOpen ind;
+  isStmf ind const;
+  path varchar(512) const;
+  lib char(10) const;
+  file char(10) const;
+  mbr char(10) const;
+  opt char(1) const;
+  typIn char(10) const;
+  textIn char(50) const;
+end-pr;
+// module SEEUTAB
+dcl-pr tabInit;
+end-pr;
+dcl-pr tabCount int(10);
+end-pr;
+dcl-pr tabSerial int(10);
+end-pr;
+dcl-pr tabExists ind;
+  ser int(10) const;
+end-pr;
+dcl-pr tabBar;
+end-pr;
+dcl-pr tabAt int(10);
+  col int(10) const;
+end-pr;
+dcl-pr tabReqSwitch;
+  ser int(10) const;
+end-pr;
+dcl-pr tabReqJump;
+  ser int(10) const;
+  key int(10) const;
+end-pr;
+dcl-pr tabReqOpen;
+  isStmf ind const;
+  lib char(10) const;
+  file char(10) const;
+  mbr char(10) const;
+  path varchar(512) const;
+  pos int(10) const;
+  isIdx ind const;
+  find varchar(80) const;
+end-pr;
+dcl-pr tabDo;
+end-pr;
+dcl-pr tabEndOthers int(10);
+end-pr;
+dcl-pr tabClose ind;
+end-pr;
+dcl-pr tabCmd;
+  verb varchar(10) const;
+  arg1 varchar(512) const;
+  arg2 varchar(512) const;
+end-pr;
+// module SEEUFND
+dcl-pr search;
+  op char(1) const;
+  str varchar(80) const;
+  scope varchar(512) const;
+  pat varchar(40) const;
+  cs char(1) const;
+  wd char(1) const;
+end-pr;
+// module SEEUPNL
+dcl-pr searchPrompt ind;
+  str varchar(80);
+  scope varchar(512);
+  pat varchar(40);
+  cs char(1);
+  wd char(1);
+end-pr;

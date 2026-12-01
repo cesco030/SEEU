@@ -1,0 +1,2521 @@
+**FREE
+//=====================================================================
+// SEEU module SEEUSYM - undo, symbols, /COPY, completion
+// (bound into program SEEU; shared declarations in seeu.rpgleinc)
+//=====================================================================
+ctl-opt nomain option(*srcstmt:*nodebugio) bnddir('QC2LE')
+        stgmdl(*teraspace) alloc(*teraspace) ccsid(*char: *jobrun);
+/copy seeu.rpgleinc
+
+//--- declarations used only in this module --------------------------
+
+//--- prototypes: C runtime / IFS -------------------------------------
+dcl-pr memcmp int(10) extproc('memcmp');
+  a pointer value;
+  b pointer value;
+  n uns(10) value;
+end-pr;
+
+// undo and redo: states of the records (see undoCommit)
+dcl-ds UD likeds(UD_t) inz;
+dcl-s syGen int(10) inz(-1);
+dcl-s syStmf ind;
+dcl-s syName varchar(600);
+dcl-s nCP int(10);
+
+// lists shown in a window (popList)
+dcl-s popN int(10);
+dcl-s plTxt varchar(200) dim(2000);
+dcl-s plIdx int(10) dim(2000);
+dcl-s plKey varchar(64) dim(2000);
+dcl-s plAtr char(1) dim(2000);
+dcl-s popAid char(1);
+
+// positions to go back to (definitions, references, outline)
+dcl-s jmpN int(10);
+dcl-s jmpKey int(10) dim(30);
+dcl-s jmpTab int(10) dim(30);            // the tab (serial) of the position
+
+// built-in functions for completion and F22
+dcl-s nBif int(10);
+dcl-s bifNm varchar(14) dim(120);
+dcl-s bifSg varchar(100) dim(120);
+
+exec sql set option commit = *none, naming = *sql,
+                    closqlcsr = *endactgrp, datfmt = *iso;
+
+//=====================================================================
+// undo and redo: after every interaction the records of the session
+// are compared with the last committed state; when they differ the old
+// state goes on the undo stack. F2 or UNDO goes back, REDO forward.
+//=====================================================================
+
+// the records (not the temporary ones) as one block of storage:
+//   n, then per record: seq, date, changed flag, length, text
+dcl-proc snapSer;
+  dcl-pi *n pointer;
+    len int(10);
+  end-pi;
+  dcl-s i int(10);
+  dcl-s n int(10);
+  dcl-s sz int(10);
+  dcl-s p pointer;
+  dcl-s w pointer;
+  dcl-s v int(10);
+  dcl-s l int(10);
+  n = 0;
+  sz = 4;
+  for i = 1 to nL;
+    if LN(i).kind = ' ';
+      n += 1;
+      sz += 13 + %max(LN(i).len: 0);
+    endif;
+  endfor;
+  p = %alloc(sz);
+  w = p;
+  memmove(w: %addr(n): 4);
+  w += 4;
+  for i = 1 to nL;
+    if LN(i).kind <> ' ';
+      iter;
+    endif;
+    v = LN(i).seq;
+    memmove(w: %addr(v): 4);
+    w += 4;
+    v = LN(i).dat;
+    memmove(w: %addr(v): 4);
+    w += 4;
+    memmove(w: %addr(LN(i).chg): 1);
+    w += 1;
+    l = %max(LN(i).len: 0);
+    if LN(i).txt = *null;
+      l = 0;
+    endif;
+    memmove(w: %addr(l): 4);
+    w += 4;
+    if l > 0;
+      memmove(w: LN(i).txt: l);
+      w += l;
+    endif;
+  endfor;
+  len = sz;
+  return p;
+end-proc;
+
+// put a state back into the records
+dcl-proc snapLoad;
+  dcl-pi *n;
+    p pointer const;
+  end-pi;
+  dcl-s r pointer;
+  dcl-s n int(10);
+  dcl-s j int(10);
+  dcl-s sq int(10);
+  dcl-s dt int(10);
+  dcl-s ch char(1);
+  dcl-s l int(10);
+  dcl-s B char(4096) based(r);
+  for j = 1 to nL;
+    lnFree1(j);
+  endfor;
+  nL = 0;
+  r = p;
+  memmove(%addr(n): r: 4);
+  r += 4;
+  if n > 0 and not lnIns(1: n);
+    return;
+  endif;
+  for j = 1 to n;
+    memmove(%addr(sq): r: 4);
+    r += 4;
+    memmove(%addr(dt): r: 4);
+    r += 4;
+    memmove(%addr(ch): r: 1);
+    r += 1;
+    memmove(%addr(l): r: 4);
+    r += 4;
+    if l > 0;
+      lnSet(j: %subst(B: 1: %min(l: 4096)): *on);
+      r += l;
+    else;
+      lnSet(j: '');
+    endif;
+    LN(j).seq = sq;
+    LN(j).dat = dt;
+    LN(j).chg = ch;
+    LN(j).kind = ' ';
+  endfor;
+end-proc;
+
+// first record that differs between two states (0 = none)
+dcl-proc snapDiff;
+  dcl-pi *n int(10);
+    a pointer const;
+    b pointer const;
+  end-pi;
+  dcl-s pa pointer;
+  dcl-s pb pointer;
+  dcl-s na int(10);
+  dcl-s nb int(10);
+  dcl-s j int(10);
+  dcl-s la int(10);
+  dcl-s lb int(10);
+  pa = a;
+  pb = b;
+  memmove(%addr(na): pa: 4);
+  memmove(%addr(nb): pb: 4);
+  pa += 4;
+  pb += 4;
+  for j = 1 to %min(na: nb);
+    memmove(%addr(la): pa + 9: 4);
+    memmove(%addr(lb): pb + 9: 4);
+    if la <> lb or memcmp(pa: pb: 13 + la) <> 0;
+      return j;
+    endif;
+    pa += 13 + la;
+    pb += 13 + lb;
+  endfor;
+  if na <> nb;
+    return %min(na: nb) + 1;
+  endif;
+  return 0;
+end-proc;
+
+dcl-proc undoFreeStacks;
+  dcl-s k int(10);
+  for k = 1 to UD.nU;
+    if UD.uP(k) <> *null;
+      dealloc(n) UD.uP(k);
+    endif;
+  endfor;
+  for k = 1 to UD.nR;
+    if UD.rP(k) <> *null;
+      dealloc(n) UD.rP(k);
+    endif;
+  endfor;
+  UD.nU = 0;
+  UD.nR = 0;
+  UD.bytes = 0;
+end-proc;
+
+dcl-proc undoFree export;
+  undoFreeStacks();
+  if UD.curP <> *null;
+    dealloc(n) UD.curP;
+  endif;
+  clear UD;
+end-proc;
+
+// a new session: the loaded records are the first state
+dcl-proc undoReset export;
+  undoFree();
+  UD.curP = snapSer(UD.curL);
+  UD.curGen = 0;
+  UD.nextGen = 0;
+  UD.savedGen = 0;
+  if S.isNew or S.changed;
+    UD.savedGen = -1;
+  endif;
+end-proc;
+
+dcl-proc undoPush;
+  dcl-pi *n;
+    p pointer const;
+    l int(10) const;
+    g int(10) const;
+  end-pi;
+  dcl-s k int(10);
+  // the oldest states go when there are too many or they are too big
+  dow UD.nU > 0 and (UD.nU >= %elem(UD.uP) or UD.bytes + l > 67108864);
+    if UD.uP(1) <> *null;
+      UD.bytes -= UD.uL(1);
+      dealloc(n) UD.uP(1);
+    endif;
+    for k = 1 to UD.nU - 1;
+      UD.uP(k) = UD.uP(k + 1);
+      UD.uL(k) = UD.uL(k + 1);
+      UD.uG(k) = UD.uG(k + 1);
+    endfor;
+    UD.nU -= 1;
+  enddo;
+  UD.nU += 1;
+  UD.uP(UD.nU) = p;
+  UD.uL(UD.nU) = l;
+  UD.uG(UD.nU) = g;
+  UD.bytes += l;
+end-proc;
+
+// after every interaction: a changed state becomes an undo step
+dcl-proc undoCommit export;
+  dcl-s p pointer;
+  dcl-s l int(10);
+  dcl-s k int(10);
+  if S.browse or UD.curP = *null;
+    return;
+  endif;
+  p = snapSer(l);
+  if l = UD.curL and memcmp(p: UD.curP: l) = 0;
+    dealloc(n) p;
+    return;
+  endif;
+  undoPush(UD.curP: UD.curL: UD.curGen);
+  UD.nextGen += 1;
+  UD.curP = p;
+  UD.curL = l;
+  UD.curGen = UD.nextGen;
+  // a new change: what was undone cannot come back any more
+  for k = 1 to UD.nR;
+    if UD.rP(k) <> *null;
+      dealloc(n) UD.rP(k);
+    endif;
+  endfor;
+  UD.nR = 0;
+end-proc;
+
+// the records were saved: this state is the saved one
+dcl-proc undoSaved export;
+  undoCommit();
+  UD.savedGen = UD.curGen;
+end-proc;
+
+dcl-proc doUndo export;
+  dcl-pi *n;
+    redo ind const;
+    times int(10) const;
+  end-pi;
+  dcl-s t int(10);
+  dcl-s n int(10);
+  dcl-s d int(10);
+  dcl-s k int(10);
+  dcl-s old pointer;
+  if S.browse;
+    msg = 'A browse session has nothing to undo.';
+    return;
+  endif;
+  // what was typed together with F2 is the last step
+  undoCommit();
+  n = 0;
+  d = 0;
+  for t = 1 to %max(times: 1);
+    old = UD.curP;
+    if redo;
+      if UD.nR = 0;
+        leave;
+      endif;
+      undoPush(UD.curP: UD.curL: UD.curGen);
+      UD.curP = UD.rP(UD.nR);
+      UD.curL = UD.rL(UD.nR);
+      UD.curGen = UD.rG(UD.nR);
+      UD.rP(UD.nR) = *null;
+      UD.nR -= 1;
+    else;
+      if UD.nU = 0;
+        leave;
+      endif;
+      // the redo stack is as deep as the undo stack: the oldest goes
+      if UD.nR >= %elem(UD.rP);
+        dealloc(n) UD.rP(1);
+        for k = 1 to UD.nR - 1;
+          UD.rP(k) = UD.rP(k + 1);
+          UD.rL(k) = UD.rL(k + 1);
+          UD.rG(k) = UD.rG(k + 1);
+        endfor;
+        UD.nR -= 1;
+      endif;
+      UD.nR += 1;
+      UD.rP(UD.nR) = UD.curP;
+      UD.rL(UD.nR) = UD.curL;
+      UD.rG(UD.nR) = UD.curGen;
+      UD.bytes -= UD.uL(UD.nU);
+      UD.curP = UD.uP(UD.nU);
+      UD.curL = UD.uL(UD.nU);
+      UD.curGen = UD.uG(UD.nU);
+      UD.uP(UD.nU) = *null;
+      UD.nU -= 1;
+    endif;
+    // the first record changed by any of the steps
+    k = snapDiff(old: UD.curP);
+    if k > 0 and (d = 0 or k < d);
+      d = k;
+    endif;
+    n += 1;
+  endfor;
+  if n = 0;
+    if redo;
+      msg = 'There is nothing to redo.';
+    else;
+      msg = 'There is nothing to undo.';
+    endif;
+    return;
+  endif;
+  snapLoad(UD.curP);
+  S.changed = (UD.curGen <> UD.savedGen);
+  S.verified = *off;
+  syGen = -1;
+  if d > nL;
+    d = nL;
+  endif;
+  if d >= 1;
+    S.csrIdx = d;
+    S.csrCol = %max(firstCol(d): 1);
+    showIdx(d);
+  endif;
+  if redo;
+    msg = 'Redone: ' + n2s(n) + ' step(s), ' + n2s(UD.nR) + ' more to ' +
+          'redo, ' + n2s(UD.nU) + ' to undo.';
+  else;
+    msg = 'Undone: ' + n2s(n) + ' step(s), ' + n2s(UD.nU) + ' more to ' +
+          'undo; REDO puts them back.';
+  endif;
+end-proc;
+
+//=====================================================================
+// popup windows over the edit display
+//=====================================================================
+dcl-proc plClear export;
+  popN = 0;
+end-proc;
+
+dcl-proc plAdd export;
+  dcl-pi *n;
+    t varchar(200) const;
+    idx int(10) const;
+    key varchar(64) const options(*nopass);
+    atr char(1) const options(*nopass);
+  end-pi;
+  if popN >= %elem(plTxt);
+    return;
+  endif;
+  popN += 1;
+  plTxt(popN) = t;
+  plIdx(popN) = idx;
+  plKey(popN) = '';
+  plAtr(popN) = AGRN;
+  if %parms >= 3;
+    plKey(popN) = key;
+  endif;
+  if %parms >= 4;
+    plAtr(popN) = atr;
+  endif;
+end-proc;
+
+// show PL in a window; returns the item picked with Enter (pick) or 0.
+// popAid is the key that closed the window.
+dcl-proc popList export;
+  dcl-pi *n int(10);
+    title varchar(80) const;
+    keys varchar(132) const;
+    pick ind const;
+    hlp varchar(32) const options(*nopass);
+  end-pi;
+  dcl-s top int(10);
+  dcl-s maxI int(10);
+  dcl-s nShow int(10);
+  dcl-s r0 int(10);
+  dcl-s c0 int(10);
+  dcl-s c1 int(10);
+  dcl-s w int(10);
+  dcl-s r int(10);
+  dcl-s k int(10);
+  dcl-s h varchar(200);
+  dcl-s keepMsg varchar(240);
+  dcl-s anchor int(10);
+  dcl-s mymsg varchar(132);
+  dcl-s svAid char(1);
+  dcl-s svRow int(10);
+  dcl-s svCol int(10);
+  dcl-s res int(10);
+  svAid = aid;
+  svRow = cRow;
+  svCol = cCol;
+  top = 1;
+  anchor = cRow;
+  mymsg = '';
+  dow *on;
+    geom();
+    c0 = 3;
+    c1 = cols - 2;
+    w = c1 - c0 - 3;
+    maxI = rows - 9;
+    nShow = %min(popN: maxI);
+    if nShow < 1;
+      nShow = 1;
+    endif;
+    // under the cursor line when there is room, else at the top
+    if anchor + 1 + nShow + 3 <= rows - 1 and anchor >= 2;
+      r0 = anchor + 1;
+    elseif anchor - nShow - 3 >= 2;
+      r0 = anchor - nShow - 3;
+    else;
+      r0 = 2;
+    endif;
+    // the edit display in the background, without input fields
+    keepMsg = msg;
+    msg = '';
+    bgOnly = *on;
+    editRender(cmdPre);
+    bgOnly = *off;
+    msg = keepMsg;
+    // the frame
+    h = '.' + ' ' + title + ' ';
+    dow %len(h) < c1 - c0 + 1;
+      h += '.';
+    enddo;
+    sText(r0: c0: %subst(h: 1: c1 - c0 + 1): ABLU);
+    for r = 1 to nShow;
+      k = top + r - 1;
+      sText(r0 + r: c0: ':': ABLU);
+      if k <= popN;
+        sText(r0 + r: c0 + 2: padR(sub(plTxt(k): 1: w): w): plAtr(k));
+      else;
+        sText(r0 + r: c0 + 2: blanks(w): AGRN);
+      endif;
+      sText(r0 + r: c1: ':': ABLU);
+      sText(r0 + r: c1 + 2: ' ': AGRN);
+    endfor;
+    h = keys;
+    if top + nShow - 1 < popN;
+      h = padR(h: w - 8) + 'More...';
+    elseif top > 1;
+      h = padR(h: w - 8) + 'Bottom';
+    endif;
+    sText(r0 + nShow + 1: c0: ':': ABLU);
+    sText(r0 + nShow + 1: c0 + 2: padR(sub(h: 1: w): w): ABLU);
+    sText(r0 + nShow + 1: c1: ':': ABLU);
+    sText(r0 + nShow + 1: c1 + 2: ' ': AGRN);
+    sText(r0: c1 + 2: ' ': AGRN);
+    sText(r0 + nShow + 2: c1 + 2: ' ': AGRN);
+    h = ':';
+    dow %len(h) < c1 - c0;
+      h += '.';
+    enddo;
+    sText(r0 + nShow + 2: c0: h + ':': ABLU);
+    if mymsg <> '';
+      sText(rows: 2: mymsg: AWHT);
+    endif;
+    sCursor(r0 + 1: c0 + 2);
+    sGo();
+    mymsg = '';
+    popAid = aid;
+    select;
+    when aid = AF1 or aid = AHELP;
+      if %parms >= 4;
+        help(hlp + ' SEEU/SYMBOL SEEU/COMPLETE SEEU/UNDO SEEU/LINT': hlp);
+      else;
+        help('SEEU/SYMBOL SEEU/COMPLETE': 'SEEU/SYMBOL');
+      endif;
+      hwMode = ' ';
+      iter;
+    when aid = APGDN;
+      if top + maxI <= popN;
+        top += maxI;
+      else;
+        mymsg = 'Bottom of the list.';
+      endif;
+      iter;
+    when aid = APGUP;
+      if top > 1;
+        top = %max(1: top - maxI);
+      else;
+        mymsg = 'Top of the list.';
+      endif;
+      iter;
+    when aid = AENTER and pick;
+      if cRow > r0 and cRow <= r0 + nShow and top + cRow - r0 - 1 <= popN;
+        res = top + cRow - r0 - 1;
+        aid = svAid;
+        cRow = svRow;
+        cCol = svCol;
+        return res;
+      endif;
+      mymsg = 'Put the cursor on a line and press Enter, F12 to close.';
+      iter;
+    endsl;
+    aid = svAid;
+    cRow = svRow;
+    cCol = svCol;
+    return 0;
+  enddo;
+end-proc;
+
+//=====================================================================
+// symbols: what the source, its /COPY members and its files define
+//=====================================================================
+dcl-proc isNameCh export;
+  dcl-pi *n ind;
+    c char(1) const;
+  end-pi;
+  return %scan(c: UPPERS + LOWERS + DIGITS + NAMEX) > 0;
+end-proc;
+
+dcl-proc kindName export;
+  dcl-pi *n varchar(40);
+    k char(2) const;
+  end-pi;
+  select;
+  when k = 'S ';
+    return 'standalone field';
+  when k = 'C ';
+    return 'constant';
+  when k = 'DS';
+    return 'data structure';
+  when k = 'SF';
+    return 'subfield';
+  when k = 'PR';
+    return 'prototype';
+  when k = 'PM';
+    return 'parameter';
+  when k = 'PC';
+    return 'procedure';
+  when k = 'F ';
+    return 'file';
+  when k = 'SR';
+    return 'subroutine';
+  when k = 'EN';
+    return 'enumeration';
+  when k = 'EC';
+    return 'enumeration constant';
+  when k = 'CU';
+    return 'SQL cursor';
+  when k = 'CR';
+    return 'field defined in calculations';
+  when k = 'FF';
+    return 'field of a file';
+  endsl;
+  return 'name';
+end-proc;
+
+dcl-proc syAdd;
+  dcl-pi *n;
+    nm varchar(64) const;
+    k char(2) const;
+    i int(10) const;
+    scope int(10) const;
+    par varchar(128) const;
+    def varchar(200) const;
+    cpy int(10) const;
+  end-pi;
+  if nm = '' or nm = '*N' or nm = '*n' or nSY >= %elem(SY);
+    return;
+  endif;
+  nSY += 1;
+  SY(nSY).nm = nm;
+  SY(nSY).nu = up(nm);
+  SY(nSY).knd = k;
+  SY(nSY).scope = scope;
+  SY(nSY).par = par;
+  SY(nSY).def = def;
+  SY(nSY).cpy = cpy;
+  if cpy = 0;
+    SY(nSY).idx = i;
+    SY(nSY).cidx = 0;
+  else;
+    SY(nSY).idx = 0;
+    SY(nSY).cidx = i;
+  endif;
+end-proc;
+
+// the procedure a record is in (its DCL-PROC / P B record), 0 = none
+dcl-proc procOf export;
+  dcl-pi *n int(10);
+    i int(10) const;
+  end-pi;
+  dcl-s y int(10);
+  dcl-s n int(10);
+  if i < 1 or i > nL;
+    return 0;
+  endif;
+  y = BS(i).encl;
+  n = 0;
+  dow y > 0 and n < 300;
+    if BS(y).typ = 'PROC' and BS(y).role = 'O';
+      return y;
+    endif;
+    y = BS(y).encl;
+    n += 1;
+  enddo;
+  return 0;
+end-proc;
+
+// first word of a statement as written (not in capitals)
+dcl-proc word1;
+  dcl-pi *n varchar(64);
+    st varchar(4096) const;
+  end-pi;
+  dcl-s t varchar(4096);
+  dcl-s e int(10);
+  t = %trim(st);
+  if t = '';
+    return '';
+  endif;
+  e = %check(UPPERS + LOWERS + DIGITS + NAMEX + '*-': t);
+  if e = 0;
+    e = %len(t) + 1;
+  endif;
+  if e <= 1;
+    return '';
+  endif;
+  return %subst(t: 1: %min(e - 1: 64));
+end-proc;
+
+// /COPY or /INCLUDE of record i: where the member or file is
+dcl-proc copyOf export;
+  dcl-pi *n ind;
+    i int(10) const;
+    isStmf ind;
+    lib char(10);
+    file char(10);
+    mbr char(10);
+    path varchar(512);
+  end-pi;
+  dcl-s k char(1);
+  dcl-s code varchar(4096);
+  dcl-s w varchar(64);
+  dcl-s a varchar(512);
+  dcl-s p int(10);
+  dcl-s q int(10);
+  dcl-s typ char(10);
+  dcl-s txt char(50);
+  if S.lang <> 'R4' or i < 1 or i > nL;
+    return *off;
+  endif;
+  k = r4Kind(i: isFF(): code);
+  if k <> 'D';
+    return *off;
+  endif;
+  code = %trim(code);
+  if %len(code) < 4;
+    return *off;
+  endif;
+  w = up(firstWord(%subst(code: 2)));
+  if w <> 'COPY' and w <> 'INCLUDE';
+    return *off;
+  endif;
+  a = %trim(%subst(code: %len(w) + 2));
+  if a = '';
+    return *off;
+  endif;
+  // a quoted name, or the first word
+  if %subst(a: 1: 1) = QUOTE or %subst(a: 1: 1) = '"';
+    q = %scan(%subst(a: 1: 1): a: 2);
+    if q > 2;
+      a = %subst(a: 2: q - 2);
+    else;
+      a = %subst(a: 2);
+    endif;
+    isStmf = *on;
+  else;
+    p = %scan(' ': a);
+    if p > 0;
+      a = %subst(a: 1: p - 1);
+    endif;
+    isStmf = (%scan('/': a) > 0 and %scan(',': a) = 0) or
+             %scan('.': a) > 0;
+  endif;
+  if isStmf;
+    path = a;
+    if %subst(path: 1: 1) <> '/';
+      if S.stmf;
+        path = dirName(S.path) + '/' + path;
+      elseif homeDir <> '';
+        path = homeDir + '/' + path;
+      endif;
+    endif;
+    return *on;
+  endif;
+  a = up(a);
+  lib = '*LIBL';
+  file = 'QRPGLESRC';
+  p = %scan(',': a);
+  if p > 0 and p < %len(a);
+    mbr = %subst(a: p + 1);
+    a = %subst(a: 1: p - 1);
+    q = %scan('/': a);
+    if q > 0;
+      lib = %subst(a: 1: q - 1);
+      file = %subst(a: q + 1);
+    else;
+      file = a;
+    endif;
+  else;
+    mbr = a;
+  endif;
+  // as the compiler: without a library, every file of that name in the
+  // library list until one has the member (never the file of the
+  // session); not found: *LIBL, and the caller says so
+  if lib = '*LIBL';
+    lib = libOfMbr(file: mbr);
+    if lib = ' ';
+      lib = '*LIBL';
+    endif;
+  else;
+    lib = libOf(lib: file);
+  endif;
+  return lib <> ' ';
+end-proc;
+
+// the path of a data structure block: outer.inner for nested ones
+dcl-proc dsPath;
+  dcl-pi *n varchar(128);
+    e int(10) const;
+    ff ind const;
+  end-pi;
+  dcl-s p varchar(128);
+  dcl-s y int(10);
+  dcl-s n int(10);
+  p = word2(stmtFrom(e: ff));
+  y = BS(e).encl;
+  n = 0;
+  dow y > 0 and BS(y).typ = 'DS' and n < 10;
+    // sub() pads with blanks: the path must not carry them
+    p = %trimr(sub(word2(stmtFrom(y: ff)) + '.' + p: 1: 128));
+    y = BS(y).encl;
+    n += 1;
+  enddo;
+  return p;
+end-proc;
+
+// the last part of a parent path (the data structure itself)
+dcl-proc parLast export;
+  dcl-pi *n varchar(64);
+    par varchar(128) const;
+  end-pi;
+  dcl-s p int(10);
+  p = %scanr('.': par);
+  if p > 0 and p < %len(par);
+    return %subst(par: p + 1);
+  endif;
+  return par;
+end-proc;
+
+// collect the symbols of the records now in LN (cpy 0 = the session)
+dcl-proc symScan;
+  dcl-pi *n;
+    cpy int(10) const;
+  end-pi;
+  dcl-s ff ind;
+  dcl-s ctd int(10);
+  dcl-s i int(10);
+  dcl-s k char(1);
+  dcl-s code varchar(4096);
+  dcl-s st varchar(4096);
+  dcl-s w varchar(64);
+  dcl-s nm varchar(64);
+  dcl-s t varchar(4096);
+  dcl-s e int(10);
+  dcl-s par varchar(128);
+  dcl-s ptyp char(4);
+  dcl-s sc int(10);
+  dcl-s dt varchar(2);
+  dcl-s longNm varchar(64);
+  dcl-s lastD varchar(2);
+  dcl-s lastNm varchar(64);
+  dcl-s u varchar(4096);
+  dcl-s p int(10);
+  dcl-s c6 char(1);
+  dcl-s isS ind;
+  dcl-s cl char(10);
+  dcl-s cf char(10);
+  dcl-s cm char(10);
+  dcl-s cpath varchar(512);
+  dcl-s j int(10);
+  dcl-s dup ind;
+  ff = isFF();
+  ctd = ctdStart(ff);
+  blkScan();
+  longNm = '';
+  lastD = '';
+  lastNm = '';
+  for i = 1 to nL;
+    if LN(i).kind <> ' ' or i >= ctd;
+      iter;
+    endif;
+    k = r4Kind(i: ff: code);
+    // /COPY members are read too (two levels)
+    if k = 'D' and cpy < 30;
+      if copyOf(i: isS: cl: cf: cm: cpath) and (isS or cl <> '*LIBL');
+        dup = *off;
+        for j = 1 to nCP;
+          if CP(j).stmf = isS and CP(j).lib = cl and CP(j).file = cf and
+             CP(j).mbr = cm and CP(j).path = cpath;
+            dup = *on;
+          endif;
+        endfor;
+        if not dup and nCP < %elem(CP);
+          nCP += 1;
+          CP(nCP).stmf = isS;
+          CP(nCP).lib = cl;
+          CP(nCP).file = cf;
+          CP(nCP).mbr = cm;
+          CP(nCP).path = cpath;
+          if isS;
+            CP(nCP).label = cpath;
+          else;
+            CP(nCP).label = %trim(cl) + '/' + %trim(cf) + '(' + %trim(cm) +
+                            ')';
+          endif;
+        endif;
+      endif;
+      iter;
+    endif;
+    sc = procOf(i);
+    if k = 'F' and BS(i).knd = 'S';
+      st = stmtFrom(i: ff);
+      w = firstWord(st);
+      nm = word2(st);
+      t = sub(%trim(st): 1: 200);
+      select;
+      when w = 'DCL-S';
+        syAdd(nm: 'S ': i: sc: '': t: cpy);
+      when w = 'DCL-C';
+        syAdd(nm: 'C ': i: sc: '': t: cpy);
+      when w = 'DCL-DS';
+        // a data structure inside a data structure is one of its subfields
+        e = BS(i).encl;
+        if e > 0 and BS(e).typ = 'DS';
+          syAdd(nm: 'SF': i: sc: dsPath(e: ff): t: cpy);
+        else;
+          syAdd(nm: 'DS': i: sc: '': t: cpy);
+        endif;
+      when w = 'DCL-PR';
+        syAdd(nm: 'PR': i: sc: '': t: cpy);
+      when w = 'DCL-PROC';
+        syAdd(nm: 'PC': i: 0: '': t: cpy);
+      when w = 'DCL-F';
+        syAdd(nm: 'F ': i: sc: '': t: cpy);
+      when w = 'DCL-ENUM';
+        syAdd(nm: 'EN': i: sc: '': t: cpy);
+      when w = 'BEGSR';
+        syAdd(nm: 'SR': i: sc: '': t: cpy);
+      when w = 'EXEC';
+        u = up(st);
+        p = %scan(' CURSOR ': u + ' ');
+        if %scan('DECLARE ': u) > 0 and p > 0;
+          nm = word2('x ' + %trim(%subst(st: %scan('DECLARE ': u) + 8)));
+          syAdd(nm: 'CU': i: sc: '': t: cpy);
+        endif;
+      other;
+        // a subfield or a parameter inside DCL-DS, DCL-PR, DCL-PI, DCL-ENUM
+        e = BS(i).encl;
+        if e > 0 and (BS(e).typ = 'DS' or BS(e).typ = 'PR' or
+           BS(e).typ = 'PI' or BS(e).typ = 'ENUM') and BS(i).role = ' ';
+          nm = word1(st);
+          if up(nm) = 'DCL-SUBF' or up(nm) = 'DCL-PARM';
+            nm = word2(st);
+          endif;
+          ptyp = BS(e).typ;
+          if ptyp = 'PI' and sc > 0;
+            par = word2(stmtFrom(sc: ff));
+          elseif ptyp = 'DS';
+            par = dsPath(e: ff);
+          else;
+            par = word2(stmtFrom(e: ff));
+          endif;
+          select;
+          when ptyp = 'DS';
+            syAdd(nm: 'SF': i: sc: par: t: cpy);
+          when ptyp = 'PI';
+            syAdd(nm: 'PM': i: sc: par: t: cpy);
+          when ptyp = 'PR';
+            syAdd(nm: 'PM': i: -1: par: t: cpy);
+          other;
+            syAdd(nm: 'EC': i: sc: par: t: cpy);
+          endsl;
+        endif;
+      endsl;
+      iter;
+    endif;
+    if k <> 'X';
+      iter;
+    endif;
+    t = lnGet(i);
+    c6 = up(sub(t: 6: 1));
+    select;
+    when c6 = 'F';
+      nm = %trim(sub(t: 7: 10));
+      syAdd(nm: 'F ': i: 0: '': %trim(sub(t: 6: 75)): cpy);
+    when c6 = 'D';
+      nm = %trim(sub(t: 7: 15));
+      if %len(nm) > 3 and %subst(nm: %len(nm) - 2: 3) = '...';
+        longNm += %subst(nm: 1: %len(nm) - 3);
+        iter;
+      endif;
+      if longNm <> '';
+        nm = longNm + nm;
+        longNm = '';
+      endif;
+      dt = up(sub(t: 24: 2));
+      if nm = '';
+        iter;
+      endif;
+      select;
+      when dt = 'S ';
+        syAdd(nm: 'S ': i: sc: '': %trim(sub(t: 6: 75)): cpy);
+        lastD = '';
+      when dt = 'C ';
+        syAdd(nm: 'C ': i: sc: '': %trim(sub(t: 6: 75)): cpy);
+        lastD = '';
+      when dt = 'DS';
+        syAdd(nm: 'DS': i: sc: '': %trim(sub(t: 6: 75)): cpy);
+        lastD = 'DS';
+        lastNm = nm;
+      when dt = 'PR';
+        syAdd(nm: 'PR': i: sc: '': %trim(sub(t: 6: 75)): cpy);
+        lastD = 'PR';
+        lastNm = nm;
+      when dt = 'PI';
+        lastD = 'PI';
+        lastNm = nm;
+      when dt = '  ' and lastD = 'DS';
+        syAdd(nm: 'SF': i: sc: lastNm: %trim(sub(t: 6: 75)): cpy);
+      when dt = '  ' and lastD = 'PI';
+        syAdd(nm: 'PM': i: sc: lastNm: %trim(sub(t: 6: 75)): cpy);
+      when dt = '  ' and lastD = 'PR';
+        syAdd(nm: 'PM': i: -1: lastNm: %trim(sub(t: 6: 75)): cpy);
+      endsl;
+    when c6 = 'P' and up(sub(t: 24: 1)) = 'B';
+      nm = %trim(sub(t: 7: 15));
+      if longNm <> '';
+        nm = longNm + nm;
+        longNm = '';
+      endif;
+      syAdd(nm: 'PC': i: 0: '': %trim(sub(t: 6: 75)): cpy);
+    when c6 = 'C';
+      w = up(%trim(sub(t: 26: 10)));
+      if w = 'BEGSR';
+        syAdd(%trim(sub(t: 12: 14)): 'SR': i: sc: '': %trim(sub(t: 6: 75)):
+              cpy);
+      elseif %trim(sub(t: 64: 5)) <> '' and %trim(sub(t: 50: 14)) <> '';
+        nm = %trim(sub(t: 50: 14));
+        dup = *off;
+        for j = 1 to nSY;
+          if SY(j).nu = up(nm);
+            dup = *on;
+            leave;
+          endif;
+        endfor;
+        if not dup;
+          syAdd(nm: 'CR': i: sc: '': %trim(sub(t: 6: 75)): cpy);
+        endif;
+      endif;
+    endsl;
+  endfor;
+end-proc;
+
+// load copy member c into LN in place of the session (S and LN kept)
+dcl-proc symCopies;
+  dcl-ds sv likeds(S);
+  dcl-s svMsg varchar(240);
+  dcl-s c int(10);
+  dcl-s ok ind;
+  dcl-s typ char(10);
+  dcl-s txt char(50);
+  if nCP = 0;
+    return;
+  endif;
+  S.pLN = pLN;
+  S.nL = nL;
+  S.capL = capL;
+  sv = S;
+  svMsg = msg;
+  c = 1;
+  dow c <= nCP and c <= %elem(CP);
+    pLN = *null;
+    nL = 0;
+    capL = 0;
+    clear S;
+    S.left = 1;
+    S.browse = *on;
+    S.stmf = CP(c).stmf;
+    S.lang = 'R4';
+    S.srcType = 'RPGLE';
+    if CP(c).stmf;
+      S.path = CP(c).path;
+      S.maxLen = MAXT;
+      ok = loadStmf() and not S.isNew;
+    else;
+      S.lib = CP(c).lib;
+      S.file = CP(c).file;
+      S.mbr = CP(c).mbr;
+      ok = mbrInfo(S.lib: S.file: S.mbr: typ: txt);
+      if ok;
+        fileInfo(S.lib: S.file: S.maxLen: S.fccsid);
+        ok = loadMember();
+      endif;
+    endif;
+    if ok;
+      symScan(c);
+    endif;
+    lnFreeAll();
+    c += 1;
+  enddo;
+  S = sv;
+  pLN = S.pLN;
+  nL = S.nL;
+  capL = S.capL;
+  msg = svMsg;
+  // the structure of the session again
+  blkScan();
+end-proc;
+
+dcl-proc symBuild export;
+  undoCommit();
+  if syGen >= 0 and syGen = UD.curGen and syStmf = S.stmf and
+     syName = %trim(S.lib) + '/' + %trim(S.file) + '/' + %trim(S.mbr) +
+              S.path;
+    blkScan();
+    return;
+  endif;
+  nSY = 0;
+  nCP = 0;
+  if S.lang = 'R4';
+    symScan(0);
+    symCopies();
+  endif;
+  syGen = UD.curGen;
+  syStmf = S.stmf;
+  syName = %trim(S.lib) + '/' + %trim(S.file) + '/' + %trim(S.mbr) + S.path;
+end-proc;
+
+// the best symbol for a name used in record i (qual = qualifier before
+// a dot); 0 when the source does not define it
+dcl-proc symFind;
+  dcl-pi *n int(10);
+    nm varchar(64) const;
+    qual varchar(64) const;
+    i int(10) const;
+  end-pi;
+  dcl-s u varchar(64);
+  dcl-s qu varchar(64);
+  dcl-s k int(10);
+  dcl-s best int(10);
+  dcl-s bestScore int(10);
+  dcl-s sc int(10);
+  dcl-s pr int(10);
+  u = up(nm);
+  qu = up(qual);
+  pr = procOf(i);
+  best = 0;
+  bestScore = 0;
+  for k = 1 to nSY;
+    if SY(k).nu <> u;
+      iter;
+    endif;
+    sc = 1;
+    if SY(k).scope = -1;
+      sc = 0;
+    elseif qu <> '' and up(parLast(SY(k).par)) = qu;
+      sc = 9;
+    elseif SY(k).scope > 0 and SY(k).scope = pr and SY(k).cpy = 0;
+      sc = 8;
+    elseif SY(k).scope = 0 and SY(k).cpy = 0;
+      sc = 6;
+    elseif SY(k).cpy > 0 and SY(k).scope = 0;
+      sc = 4;
+    elseif SY(k).scope > 0 and SY(k).scope <> pr;
+      sc = 0;
+    endif;
+    if SY(k).knd = 'PM' and SY(k).scope = -1;
+      sc = 0;
+    endif;
+    if sc > bestScore;
+      best = k;
+      bestScore = sc;
+    endif;
+  endfor;
+  return best;
+end-proc;
+
+// a field of one of the files of the source (externally described)
+dcl-proc fileField;
+  dcl-pi *n varchar(200);
+    nm varchar(64) const;
+  end-pi;
+  dcl-s k int(10);
+  dcl-s u varchar(200);
+  dcl-s p int(10);
+  dcl-s q int(10);
+  dcl-s a varchar(40);
+  dcl-s lib char(10);
+  dcl-s fil char(10);
+  dcl-s col char(10);
+  dcl-s typ varchar(20);
+  dcl-s colLen int(10);
+  dcl-s scl int(10);
+  dcl-s txt varchar(60);
+  col = up(nm);
+  for k = 1 to nSY;
+    if SY(k).knd <> 'F ';
+      iter;
+    endif;
+    lib = '*LIBL';
+    fil = SY(k).nu;
+    u = up(SY(k).def);
+    // EXTDESC('LIB/FILE') or EXTFILE('LIB/FILE') name the real file
+    p = %scan('EXTDESC(': u);
+    if p = 0;
+      p = %scan('EXTFILE(': u);
+    endif;
+    if p > 0 and %scan(QUOTE: u: p) = p + 8;
+      q = %scan(QUOTE: u: p + 9);
+      if q > p + 9;
+        a = %subst(u: p + 9: q - p - 9);
+        if %scan('/': a) > 0;
+          lib = %subst(a: 1: %scan('/': a) - 1);
+          fil = %subst(a: %scan('/': a) + 1);
+        else;
+          fil = a;
+        endif;
+      endif;
+    endif;
+    lib = libOf(lib: fil);
+    if lib = ' ';
+      iter;
+    endif;
+    typ = '';
+    exec sql select data_type, length, coalesce(numeric_scale, 0),
+                    coalesce(column_text, '')
+               into :typ, :colLen, :scl, :txt
+               from qsys2.syscolumns
+               where system_table_schema = :lib and system_table_name = :fil
+                 and system_column_name = :col
+               fetch first 1 row only;
+    if sqlcode = 0;
+      u = %trim(typ) + '(' + n2s(colLen);
+      if %trim(typ) = 'DECIMAL' or %trim(typ) = 'NUMERIC';
+        u += ':' + n2s(scl);
+      endif;
+      u += ')  field of file ' + %trim(lib) + '/' + %trim(fil) + ' (' +
+           SY(k).nm + ')';
+      if %trim(txt) <> '';
+        u += '  ' + %trim(txt);
+      endif;
+      return u;
+    endif;
+  endfor;
+  return '';
+end-proc;
+
+// the word under the cursor (position col of record i)
+dcl-proc wordAtCsr;
+  dcl-pi *n varchar(64);
+    i int(10) const;
+    col int(10) const;
+    ws int(10);
+    qual varchar(64);
+  end-pi;
+  dcl-s t varchar(4096);
+  dcl-s s int(10);
+  dcl-s e int(10);
+  dcl-s q int(10);
+  t = lnGet(i);
+  qual = '';
+  ws = 0;
+  if col < 1 or col > %len(t);
+    return '';
+  endif;
+  s = col;
+  if not isNameCh(%subst(t: s: 1)) and %subst(t: s: 1) <> '%';
+    // just after or just before a word
+    if s > 1 and isNameCh(%subst(t: s - 1: 1));
+      s -= 1;
+    elseif s < %len(t) and (isNameCh(%subst(t: s + 1: 1)) or
+           %subst(t: s + 1: 1) = '%');
+      s += 1;
+    else;
+      return '';
+    endif;
+  endif;
+  dow s > 1 and isNameCh(%subst(t: s - 1: 1));
+    s -= 1;
+  enddo;
+  if s > 1 and %subst(t: s - 1: 1) = '%';
+    s -= 1;
+  endif;
+  e = s;
+  if %subst(t: e: 1) = '%';
+    e += 1;
+  endif;
+  dow e <= %len(t) and isNameCh(%subst(t: e: 1));
+    e += 1;
+  enddo;
+  ws = s;
+  // the qualifier: ds.subfield
+  if s > 2 and %subst(t: s - 1: 1) = '.';
+    q = s - 1;
+    dow q > 1 and isNameCh(%subst(t: q - 1: 1));
+      q -= 1;
+    enddo;
+    if q < s - 1;
+      qual = %subst(t: q: s - 1 - q);
+    endif;
+  endif;
+  if e <= s;
+    return '';
+  endif;
+  return %subst(t: s: %min(e - s: 64));
+end-proc;
+
+// where the name occurs in record i (code only): 'D' definition,
+// 'W' set, 'R' used, ' ' not there
+dcl-proc useIn;
+  dcl-pi *n char(1);
+    i int(10) const;
+    u varchar(64) const;
+    defIdx int(10) const;
+  end-pi;
+  dcl-s t varchar(4096);
+  dcl-s c varchar(4096);
+  dcl-s k char(1);
+  dcl-s code varchar(4096);
+  dcl-s p int(10);
+  dcl-s j int(10);
+  dcl-s inq ind;
+  dcl-s ch char(1);
+  dcl-s found int(10);
+  dcl-s rest varchar(4096);
+  dcl-s fixedC ind;
+  t = lnGet(i);
+  if t = '';
+    return ' ';
+  endif;
+  k = r4Kind(i: isFF(): code);
+  if k = 'C' or k = 'B' or k = 'D';
+    return ' ';
+  endif;
+  fixedC = (k = 'X' and up(sub(t: 6: 1)) = 'C');
+  if k = 'F';
+    c = up(code);
+  else;
+    c = up(sub(t: 1: 80));
+  endif;
+  // literals and comments become blanks
+  inq = *off;
+  for j = 1 to %len(c);
+    ch = %subst(c: j: 1);
+    if ch = QUOTE;
+      inq = not inq;
+      %subst(c: j: 1) = ' ';
+      iter;
+    endif;
+    if inq;
+      %subst(c: j: 1) = ' ';
+      iter;
+    endif;
+    if ch = '/' and j < %len(c) and %subst(c: j + 1: 1) = '/' and k = 'F';
+      c = %subst(c: 1: j - 1);
+      leave;
+    endif;
+  endfor;
+  found = 0;
+  p = %scan(u: c);
+  dow p > 0;
+    if (p = 1 or (not isNameCh(%subst(c: p - 1: 1)) and
+                  %subst(c: p - 1: 1) <> '%')) and
+       (p + %len(u) > %len(c) or not isNameCh(%subst(c: p + %len(u): 1)));
+      found = p;
+      leave;
+    endif;
+    if p + 1 > %len(c);
+      leave;
+    endif;
+    p = %scan(u: c: p + 1);
+  enddo;
+  if found = 0;
+    return ' ';
+  endif;
+  if i = defIdx;
+    return 'D';
+  endif;
+  if fixedC;
+    if found >= 50 and found <= 63;
+      return 'W';
+    endif;
+    if up(%trim(sub(t: 26: 10))) = 'EVAL' and %trim(sub(c: 36: 45)) <> '';
+      rest = %trim(sub(c: 36: 45));
+      if %subst(rest: 1: %min(%len(u): %len(rest))) = u;
+        rest = %triml(%subst(rest: %len(u) + 1));
+        if %len(rest) > 0 and %subst(rest: 1: 1) = '=';
+          return 'W';
+        endif;
+      endif;
+    endif;
+    return 'R';
+  endif;
+  // free form: the name first, then an assignment operator
+  rest = %trim(c);
+  if %len(rest) > 5 and (%subst(rest: 1: 5) = 'EVAL ' or
+     %subst(rest: 1: 4) = 'FOR ' or
+     %subst(rest: 1: 5) = 'EVAL(') and %scan(' ': rest) > 0;
+    rest = %triml(%subst(rest: %scan(' ': rest)));
+  endif;
+  // qualifiers before the name: ds.sub.name = ...
+  for j = 1 to 5;
+    p = %check(UPPERS + DIGITS + NAMEX: rest);
+    if p <= 1 or p >= %len(rest) or %subst(rest: p: 1) <> '.' or
+       %subst(rest: 1: p - 1) = u;
+      leave;
+    endif;
+    rest = %subst(rest: p + 1);
+  endfor;
+  if %len(rest) >= %len(u) and %subst(rest: 1: %len(u)) = u;
+    rest = %triml(%subst(rest: %len(u) + 1));
+    // subscript or subfield
+    if %len(rest) > 0 and (%subst(rest: 1: 1) = '(' or
+       %subst(rest: 1: 1) = '.');
+      p = %scan('=': rest);
+      if p > 0;
+        rest = %triml(%subst(rest: p - 1));
+        if p > 1 and %scan(%subst(rest: 1: 1): '+-*/') > 0;
+          rest = %subst(rest: 2);
+        endif;
+      endif;
+    endif;
+    if %len(rest) > 0 and (%subst(rest: 1: 1) = '=' or
+       (%len(rest) > 1 and %subst(rest: 2: 1) = '=' and
+        %scan(%subst(rest: 1: 1): '+-*/') > 0));
+      return 'W';
+    endif;
+  endif;
+  return 'R';
+end-proc;
+
+// the references of symbol k in this source, into PL (count of set /
+// used in nW / nR)
+dcl-proc refScan;
+  dcl-pi *n int(10);
+    k int(10) const;
+    nW int(10);
+    nR int(10);
+  end-pi;
+  dcl-s i int(10);
+  dcl-s a int(10);
+  dcl-s b int(10);
+  dcl-s u varchar(64);
+  dcl-s r char(1);
+  dcl-s n int(10);
+  dcl-s j int(10);
+  dcl-s skip ind;
+  dcl-s exA int(10) dim(50);
+  dcl-s exB int(10) dim(50);
+  dcl-s nEx int(10);
+  dcl-s tag varchar(8);
+  plClear();
+  nW = 0;
+  nR = 0;
+  n = 0;
+  u = SY(k).nu;
+  a = 1;
+  b = nL;
+  if SY(k).scope > 0 and SY(k).cpy = 0;
+    a = SY(k).scope;
+    if BS(a).mate > 0;
+      b = BS(a).mate;
+    endif;
+  endif;
+  // procedures with a local of the same name are not searched
+  nEx = 0;
+  if SY(k).scope <= 0;
+    for j = 1 to nSY;
+      if SY(j).nu = u and SY(j).scope > 0 and SY(j).cpy = 0 and j <> k and
+         nEx < %elem(exA);
+        nEx += 1;
+        exA(nEx) = SY(j).scope;
+        exB(nEx) = nL;
+        if BS(SY(j).scope).mate > 0;
+          exB(nEx) = BS(SY(j).scope).mate;
+        endif;
+      endif;
+    endfor;
+  endif;
+  for i = a to b;
+    if LN(i).kind <> ' ';
+      iter;
+    endif;
+    skip = *off;
+    for j = 1 to nEx;
+      if i >= exA(j) and i <= exB(j);
+        skip = *on;
+      endif;
+    endfor;
+    if skip;
+      iter;
+    endif;
+    r = useIn(i: u: SY(k).idx);
+    if r = ' ';
+      iter;
+    endif;
+    n += 1;
+    select;
+    when r = 'D';
+      tag = 'def ';
+    when r = 'W';
+      tag = 'set ';
+      nW += 1;
+    other;
+      tag = 'use ';
+      nR += 1;
+    endsl;
+    if r = 'D';
+      plAdd(seqTxt(i) + '  ' + tag + ' ' + %trim(lnGet(i)): i: '': AWHT);
+    else;
+      plAdd(seqTxt(i) + '  ' + tag + ' ' + %trim(lnGet(i)): i);
+    endif;
+  endfor;
+  return n;
+end-proc;
+
+//---------------------------------------------------------------------
+// jump history (definitions, references, outline): F22 on the SEEU==>
+// line or BACK goes back
+//---------------------------------------------------------------------
+dcl-proc pushJump export;
+  dcl-s i int(10);
+  dcl-s k int(10);
+  i = S.csrIdx;
+  if i < 1 or i > nL;
+    i = S.top;
+  endif;
+  // the top of the data (cursor on the SEEU==> line): the first record
+  if i < 1 and nL >= 1;
+    i = 1;
+  endif;
+  if i < 1 or i > nL;
+    return;
+  endif;
+  if jmpN >= %elem(jmpKey);
+    for k = 1 to jmpN - 1;
+      jmpKey(k) = jmpKey(k + 1);
+      jmpTab(k) = jmpTab(k + 1);
+    endfor;
+    jmpN -= 1;
+  endif;
+  jmpN += 1;
+  jmpTab(jmpN) = tabSerial();
+  if S.stmf;
+    jmpKey(jmpN) = i;
+  else;
+    jmpKey(jmpN) = LN(i).seq;
+  endif;
+end-proc;
+
+dcl-proc jumpBack export;
+  dcl-s i int(10);
+  // positions in sources that were closed meanwhile are skipped
+  dow jmpN > 0 and jmpTab(jmpN) <> tabSerial() and
+      not tabExists(jmpTab(jmpN));
+    jmpN -= 1;
+  enddo;
+  if jmpN = 0;
+    msg = 'There is no earlier position to go back to.';
+    return;
+  endif;
+  // a position in another source: switch to it after this key
+  if jmpTab(jmpN) <> tabSerial();
+    tabReqJump(jmpTab(jmpN): jmpKey(jmpN));
+    jmpN -= 1;
+    return;
+  endif;
+  if S.stmf;
+    i = %min(jmpKey(jmpN): nL);
+  else;
+    i = findSeq(jmpKey(jmpN));
+  endif;
+  jmpN -= 1;
+  gotoRec(i);
+  msg = 'Back to record ' + %trim(seqTxt(i)) + ' (' + n2s(jmpN) +
+        ' more).';
+end-proc;
+
+dcl-proc gotoRec export;
+  dcl-pi *n;
+    i int(10) const;
+  end-pi;
+  if i < 1 or i > nL;
+    return;
+  endif;
+  S.csrIdx = i;
+  S.csrCmd = *off;
+  S.csrCol = %max(firstCol(i): 1);
+  showIdx(i);
+end-proc;
+
+//---------------------------------------------------------------------
+// F22: information on the name under the cursor, its references,
+// its definition; on /COPY the copy member
+//---------------------------------------------------------------------
+dcl-proc symKey export;
+  dcl-pi *n;
+    i int(10) const;
+    col int(10) const;
+  end-pi;
+  dcl-s isS ind;
+  dcl-s cl char(10);
+  dcl-s cf char(10);
+  dcl-s cm char(10);
+  dcl-s cpath varchar(512);
+  if S.lang <> 'R4';
+    msg = 'Symbol information is available for RPG IV source.';
+    return;
+  endif;
+  if copyOf(i: isS: cl: cf: cm: cpath);
+    if not isS and cl = '*LIBL';
+      msg = copyMiss(cf: cm);
+      return;
+    endif;
+    pushJump();
+    tabReqOpen(isS: cl: cf: cm: cpath: 0: *on: '');
+    return;
+  endif;
+  symInfo(i: col);
+end-proc;
+
+dcl-proc symInfo;
+  dcl-pi *n;
+    i int(10) const;
+    col int(10) const;
+  end-pi;
+  dcl-s w varchar(64);
+  dcl-s qual varchar(64);
+  dcl-s ws int(10);
+  dcl-s k int(10);
+  dcl-s n int(10);
+  dcl-s nW int(10);
+  dcl-s nR int(10);
+  dcl-s t varchar(200);
+  dcl-s d varchar(200);
+  dcl-s wid int(10);
+  dcl-s p int(10);
+  dcl-s pick int(10);
+  w = wordAtCsr(i: col: ws: qual);
+  if w = '';
+    msg = 'Put the cursor on a name, then press F22.';
+    return;
+  endif;
+  if %subst(w: 1: 1) = '%';
+    t = bifSig(w);
+    if t = '';
+      msg = w + ' is not a built-in function SEEU knows.';
+    else;
+      msg = t;
+    endif;
+    return;
+  endif;
+  busy('Looking for ' + w + '...');
+  symBuild();
+  k = symFind(w: qual: i);
+  if k = 0;
+    t = fileField(w);
+    if t <> '';
+      plClear();
+      plAdd(up(w): 0: '': AWHT);
+      plAdd(t: 0);
+      popList(' ' + up(w) + ' ': 'F1=Help  F12=Close': *off: 'SEEU/SYMBOL');
+      return;
+    endif;
+    if inList(R4FREE1: up(w)) or inList(R4FREE2: up(w));
+      msg = up(w) + ' is an operation code or a declaration keyword.';
+    else;
+      msg = w + ' is not defined here, in the /COPY members or in the ' +
+            'files.';
+    endif;
+    return;
+  endif;
+  // the references first (refScan fills PL), then the window
+  n = refScan(k: nW: nR);
+  t = 'In this source: ' + n2s(nR) + ' use(s), ' + n2s(nW) + ' set.';
+  if SY(k).cpy > 0;
+    t = 'In the source being edited: ' + n2s(nR) + ' use(s), ' + n2s(nW) +
+        ' set.';
+  endif;
+  plClear();
+  plAdd(SY(k).nm + '  -  ' + kindName(SY(k).knd) + parTxt(k): 0: '': AWHT);
+  // the definition, in pieces as wide as the window
+  wid = cols - 10;
+  d = SY(k).def;
+  dow d <> '' and popN < 6;
+    if %len(d) <= wid;
+      plAdd('  ' + d: 0);
+      d = '';
+    else;
+      p = wid;
+      dow p > 20 and %subst(d: p: 1) <> ' ';
+        p -= 1;
+      enddo;
+      plAdd('  ' + %subst(d: 1: p): 0);
+      d = %triml(%subst(d: p + 1));
+    endif;
+  enddo;
+  // a procedure or prototype: what it returns and its parameters
+  if SY(k).knd = 'PC' or SY(k).knd = 'PR';
+    procSig(k);
+  endif;
+  if SY(k).cpy = 0;
+    plAdd('Defined in record ' + %trim(seqTxt(SY(k).idx)) + '.': 0);
+  else;
+    plAdd('Defined in /COPY ' + CP(SY(k).cpy).label + ', record ' +
+          n2s(SY(k).cidx) + '.': 0);
+  endif;
+  plAdd(t: 0);
+  popList(' ' + up(w) + ' ': 'Enter=Go to definition  F1=Help  ' +
+          'F22=References  F12=Close': *off: 'SEEU/SYMBOL');
+  select;
+  when popAid = AENTER;
+    gotoSym(k);
+  when popAid = AF22;
+    n = refScan(k: nW: nR);
+    if n = 0;
+      msg = 'No reference to ' + SY(k).nm + ' in this source.';
+      return;
+    endif;
+    pick = popList(' References to ' + up(w) + ' (' + n2s(n) + ') ':
+                   'Enter=Go to  F1=Help  F12=Close': *on: 'SEEU/SYMBOL');
+    if pick > 0 and plIdx(pick) > 0;
+      pushJump();
+      gotoRec(plIdx(pick));
+      msg = 'F22 on the SEEU==> line (or BACK) goes back.';
+    endif;
+  endsl;
+end-proc;
+
+// the prototype of a procedure and the parameters, into the window
+dcl-proc procSig;
+  dcl-pi *n;
+    k int(10) const;
+  end-pi;
+  dcl-s j int(10);
+  dcl-s n int(10);
+  dcl-s pr int(10);
+  dcl-s e int(10);
+  dcl-s p int(10);
+  dcl-s st varchar(4096);
+  pr = 0;
+  if SY(k).knd = 'PC';
+    for j = 1 to nSY;
+      if j <> k and SY(j).nu = SY(k).nu and SY(j).knd = 'PR';
+        pr = j;
+        leave;
+      endif;
+    endfor;
+    if pr > 0;
+      plAdd('  Prototype: ' + sub(SY(pr).def: 1: cols - 22): 0);
+    endif;
+    // what the procedure interface says it returns
+    e = nL;
+    if BS(SY(k).idx).mate > 0;
+      e = BS(SY(k).idx).mate;
+    endif;
+    for j = SY(k).idx + 1 to e;
+      if BS(j).typ = 'PI' and BS(j).role = 'O';
+        st = %trim(stmtFrom(j: isFF()));
+        // (a fixed-form PI: its D spec says it)
+        if st = '';
+          leave;
+        endif;
+        p = %scan(' ': st);
+        if p > 0;
+          st = %triml(%subst(st: p));
+          p = %scan(' ': st);
+          if p > 0;
+            st = %trim(%subst(st: p));
+          else;
+            st = '';
+          endif;
+        else;
+          st = '';
+        endif;
+        if %len(st) > 0 and %subst(st: %len(st): 1) = ';';
+          st = %trimr(%subst(st: 1: %len(st) - 1));
+        endif;
+        if st = '';
+          st = 'nothing';
+        endif;
+        plAdd('  Returns: ' + sub(st: 1: cols - 22): 0);
+        leave;
+      endif;
+    endfor;
+  endif;
+  n = 0;
+  for j = 1 to nSY;
+    if SY(j).knd <> 'PM' or up(SY(j).par) <> SY(k).nu;
+      iter;
+    endif;
+    // the parameters of this procedure interface or prototype only
+    if SY(k).knd = 'PC' and SY(j).scope <> SY(k).idx;
+      iter;
+    endif;
+    if SY(k).knd = 'PR' and (SY(j).scope <> -1 or SY(j).cpy <> SY(k).cpy);
+      iter;
+    endif;
+    n += 1;
+    if n > 8;
+      plAdd('  ...': 0);
+      leave;
+    endif;
+    plAdd('  Parameter ' + n2s(n) + ': ' + sub(SY(j).def: 1: cols - 24): 0);
+  endfor;
+  if n = 0;
+    plAdd('  No parameters.': 0);
+  endif;
+end-proc;
+
+dcl-proc parTxt;
+  dcl-pi *n varchar(120);
+    k int(10) const;
+  end-pi;
+  dcl-s t varchar(120);
+  t = '';
+  if SY(k).par <> '';
+    t = ' of ' + SY(k).par;
+  endif;
+  if SY(k).scope > 0;
+    t += ', local';
+  elseif SY(k).knd <> 'PC' and SY(k).knd <> 'PM' and SY(k).knd <> 'SR';
+    t += ', global';
+  endif;
+  return t;
+end-proc;
+
+dcl-proc gotoSym;
+  dcl-pi *n;
+    k int(10) const;
+  end-pi;
+  dcl-s c int(10);
+  if SY(k).cpy = 0;
+    pushJump();
+    gotoRec(SY(k).idx);
+    msg = 'Definition of ' + SY(k).nm + '. F22 on the SEEU==> line (or ' +
+          'BACK) goes back.';
+    return;
+  endif;
+  c = SY(k).cpy;
+  pushJump();
+  tabReqOpen(CP(c).stmf: CP(c).lib: CP(c).file: CP(c).mbr: CP(c).path:
+             SY(k).cidx: *on: '');
+end-proc;
+
+// the undo state of the active source, for the tabs
+dcl-proc undoGet export;
+  dcl-pi *n;
+    u likeds(UD_t);
+  end-pi;
+  u = UD;
+end-proc;
+
+dcl-proc undoPut export;
+  dcl-pi *n;
+    u likeds(UD_t) const;
+  end-pi;
+  UD = u;
+end-proc;
+
+// another source is active: the symbols must be collected again
+dcl-proc symReset export;
+  syGen = -1;
+end-proc;
+
+//=====================================================================
+// completion (F4 in free-form code)
+//=====================================================================
+dcl-proc bifAdd;
+  dcl-pi *n;
+    nm varchar(14) const;
+    sig varchar(100) const;
+  end-pi;
+  if nBif < %elem(bifNm);
+    nBif += 1;
+    bifNm(nBif) = nm;
+    bifSg(nBif) = rtx(sig);
+  endif;
+end-proc;
+
+dcl-proc bifInit;
+  if nBif > 0;
+    return;
+  endif;
+  bifAdd('%ABS': '%ABS(numeric expression)');
+  bifAdd('%ADDR': '%ADDR(variable {: *DATA})');
+  bifAdd('%ALLOC': '%ALLOC(size)');
+  bifAdd('%BITAND': '%BITAND(expr : expr {: expr...})');
+  bifAdd('%BITNOT': '%BITNOT(expr)');
+  bifAdd('%BITOR': '%BITOR(expr : expr {: expr...})');
+  bifAdd('%BITXOR': '%BITXOR(expr : expr)');
+  bifAdd('%CHAR': '%CHAR(expression {: format})');
+  bifAdd('%CHECK': '%CHECK(comparator : base {: start {: length}})');
+  bifAdd('%CHECKR': '%CHECKR(comparator : base {: start {: length}})');
+  bifAdd('%DATA': '%DATA(document {: options})');
+  bifAdd('%DATE': '%DATE({expression {: date-format}})');
+  bifAdd('%DAYS': '%DAYS(number)');
+  bifAdd('%DEC': '%DEC(expression {: digits : decimals})');
+  bifAdd('%DECH': '%DECH(expression : digits : decimals)');
+  bifAdd('%DECPOS': '%DECPOS(numeric expression)');
+  bifAdd('%DIFF': '%DIFF(op1 : op2 : unit {: frac})');
+  bifAdd('%DIV': '%DIV(dividend : divisor)');
+  bifAdd('%EDITC': '%EDITC(numeric : editcode {: *ASTFILL | *CURSYM | ' +
+         'currency})');
+  bifAdd('%EDITFLT': '%EDITFLT(numeric expression)');
+  bifAdd('%EDITW': '%EDITW(numeric : editword)');
+  bifAdd('%ELEM': '%ELEM(array | table | multiple-occurrence DS)');
+  bifAdd('%EOF': '%EOF({file name})');
+  bifAdd('%EQUAL': '%EQUAL({file name})');
+  bifAdd('%ERROR': '%ERROR');
+  bifAdd('%FIELDS': '%FIELDS(name {: name...})');
+  bifAdd('%FLOAT': '%FLOAT(numeric or character expression)');
+  bifAdd('%FOUND': '%FOUND({file name})');
+  bifAdd('%GEN': '%GEN(generator {: options})');
+  bifAdd('%GRAPH': '%GRAPH(expression {: ccsid})');
+  bifAdd('%HANDLER': '%HANDLER(handling procedure : communication area)');
+  bifAdd('%HOURS': '%HOURS(number)');
+  bifAdd('%INT': '%INT(numeric or character expression)');
+  bifAdd('%INTH': '%INTH(numeric or character expression)');
+  bifAdd('%KDS': '%KDS(data structure {: number of keys})');
+  bifAdd('%LEN': '%LEN(expression {: *MAX})');
+  bifAdd('%LIST': '%LIST(item1 {: item2...})');
+  bifAdd('%LOOKUP': '%LOOKUP(arg : array {: start {: number}})');
+  bifAdd('%LOOKUPLT': '%LOOKUPLT(arg : array {: start {: number}})');
+  bifAdd('%LOOKUPLE': '%LOOKUPLE(arg : array {: start {: number}})');
+  bifAdd('%LOOKUPGT': '%LOOKUPGT(arg : array {: start {: number}})');
+  bifAdd('%LOOKUPGE': '%LOOKUPGE(arg : array {: start {: number}})');
+  bifAdd('%LOWER': '%LOWER(string {: start {: length}})');
+  bifAdd('%MAX': '%MAX(item1 : item2 {: item3...})');
+  bifAdd('%MAXARR': '%MAXARR(array {: start {: number}})');
+  bifAdd('%MIN': '%MIN(item1 : item2 {: item3...})');
+  bifAdd('%MINARR': '%MINARR(array {: start {: number}})');
+  bifAdd('%MINUTES': '%MINUTES(number)');
+  bifAdd('%MONTHS': '%MONTHS(number)');
+  bifAdd('%MSECONDS': '%MSECONDS(number)');
+  bifAdd('%NULLIND': '%NULLIND(field name)');
+  bifAdd('%OCCUR': '%OCCUR(data structure)');
+  bifAdd('%OPEN': '%OPEN(file name)');
+  bifAdd('%PADDR': '%PADDR(procedure name | string)');
+  bifAdd('%PARMNUM': '%PARMNUM(parameter name)');
+  bifAdd('%PARMS': '%PARMS');
+  bifAdd('%PARSER': '%PARSER(parser {: options})');
+  bifAdd('%PROC': '%PROC');
+  bifAdd('%RANGE': '%RANGE(lower limit : upper limit)');
+  bifAdd('%REALLOC': '%REALLOC(pointer : size)');
+  bifAdd('%REM': '%REM(dividend : divisor)');
+  bifAdd('%REPLACE': '%REPLACE(replacement : source {: start {: length}})');
+  bifAdd('%SCAN': '%SCAN(search : source {: start {: length}})');
+  bifAdd('%SCANR': '%SCANR(search : source {: start {: length}})');
+  bifAdd('%SCANRPL': '%SCANRPL(scan : replacement : source {: start {: ' +
+         'length}})');
+  bifAdd('%SECONDS': '%SECONDS(number)');
+  bifAdd('%SHTDN': '%SHTDN');
+  bifAdd('%SIZE': '%SIZE(variable {: *ALL})');
+  bifAdd('%SPLIT': '%SPLIT(string {: separators})');
+  bifAdd('%SQRT': '%SQRT(numeric expression)');
+  bifAdd('%STATUS': '%STATUS({file name})');
+  bifAdd('%STR': '%STR(pointer {: maximum length})');
+  bifAdd('%SUBARR': '%SUBARR(array : start {: number of elements})');
+  bifAdd('%SUBDT': '%SUBDT(value : unit {: digits {: decimals}})');
+  bifAdd('%SUBST': '%SUBST(string : start {: length})');
+  bifAdd('%THIS': '%THIS');
+  bifAdd('%TIME': '%TIME({expression {: time-format}})');
+  bifAdd('%TIMESTAMP': '%TIMESTAMP({expression {: format {: fractional ' +
+         'seconds}}})');
+  bifAdd('%TLOOKUP': '%TLOOKUP(arg : search table {: alternate table})');
+  bifAdd('%TRIM': '%TRIM(string {: characters to trim})');
+  bifAdd('%TRIML': '%TRIML(string {: characters to trim})');
+  bifAdd('%TRIMR': '%TRIMR(string {: characters to trim})');
+  bifAdd('%UCS2': '%UCS2(expression {: ccsid})');
+  bifAdd('%UNS': '%UNS(numeric or character expression)');
+  bifAdd('%UNSH': '%UNSH(numeric or character expression)');
+  bifAdd('%UPPER': '%UPPER(string {: start {: length}})');
+  bifAdd('%XFOOT': '%XFOOT(array expression)');
+  bifAdd('%XLATE': '%XLATE(from : to : string {: start})');
+  bifAdd('%YEARS': '%YEARS(number)');
+end-proc;
+
+dcl-proc bifSig;
+  dcl-pi *n varchar(100);
+    nm varchar(64) const;
+  end-pi;
+  dcl-s k int(10);
+  bifInit();
+  for k = 1 to nBif;
+    if bifNm(k) = up(nm);
+      return bifSg(k);
+    endif;
+  endfor;
+  return '';
+end-proc;
+
+// is record i free-form code where F4 completes names?
+dcl-proc freeCode export;
+  dcl-pi *n ind;
+    i int(10) const;
+  end-pi;
+  dcl-s k char(1);
+  dcl-s code varchar(4096);
+  if S.lang <> 'R4' or i < 1 or i > nL;
+    return *off;
+  endif;
+  k = r4Kind(i: isFF(): code);
+  return k = 'F' or (k = 'B' and freeCtx(i));
+end-proc;
+
+//---------------------------------------------------------------------
+// completion after a dot: the subfields of a data structure
+//---------------------------------------------------------------------
+
+// the value of KW(...) in a declaration, in capitals ('' = not there)
+dcl-proc kwVal;
+  dcl-pi *n varchar(200);
+    def varchar(200) const;
+    kw varchar(10) const;
+  end-pi;
+  dcl-s u varchar(200);
+  dcl-s p int(10);
+  dcl-s q int(10);
+  dcl-s n int(10);
+  u = up(def);
+  p = %scan(kw + '(': u);
+  // a keyword, not the end of a longer name
+  dow p > 1 and isNameCh(%subst(u: p - 1: 1));
+    if p + 1 > %len(u);
+      return '';
+    endif;
+    p = %scan(kw + '(': u: p + 1);
+  enddo;
+  if p = 0;
+    return '';
+  endif;
+  p += %len(kw) + 1;
+  n = 1;
+  q = p;
+  dow q <= %len(u);
+    if %subst(u: q: 1) = '(';
+      n += 1;
+    elseif %subst(u: q: 1) = ')';
+      n -= 1;
+      if n = 0;
+        leave;
+      endif;
+    endif;
+    q += 1;
+  enddo;
+  if q <= p;
+    return '';
+  endif;
+  return %trim(%subst(u: p: q - p));
+end-proc;
+
+// the first name of a keyword value (LIKEDS(t) or EXTNAME('F': FMT))
+dcl-proc kwName;
+  dcl-pi *n varchar(128);
+    v varchar(200) const;
+  end-pi;
+  dcl-s a varchar(200);
+  dcl-s p int(10);
+  a = %trim(v);
+  p = %scan(':': a);
+  if p > 0;
+    a = %trim(%subst(a: 1: p - 1));
+  endif;
+  if %len(a) >= 2 and %subst(a: 1: 1) = QUOTE;
+    a = %subst(a: 2);
+    p = %scan(QUOTE: a);
+    if p > 0;
+      a = %subst(a: 1: p - 1);
+    endif;
+  endif;
+  return %trim(a);
+end-proc;
+
+// the declaration a name stands for when a subfield follows the dot:
+// LIKEDS(t) leads to t
+dcl-proc dsOf;
+  dcl-pi *n int(10);
+    k int(10) const;
+    i int(10) const;
+  end-pi;
+  dcl-s t varchar(128);
+  dcl-s kk int(10);
+  dcl-s n int(10);
+  kk = k;
+  n = 0;
+  dow kk > 0 and n < 10;
+    t = kwName(kwVal(SY(kk).def: 'LIKEDS'));
+    if t = '';
+      return kk;
+    endif;
+    kk = symFind(t: '': i);
+    n += 1;
+  enddo;
+  return kk;
+end-proc;
+
+// the key its subfields carry as parent: the name, or outer.name for a
+// data structure declared inside another one
+dcl-proc dsKey;
+  dcl-pi *n varchar(200);
+    d int(10) const;
+  end-pi;
+  if SY(d).knd = 'SF' and SY(d).par <> '';
+    return up(%trimr(SY(d).par)) + '.' + SY(d).nu;
+  endif;
+  return SY(d).nu;
+end-proc;
+
+// a subfield of the data structure SY(k), by name (0 = none)
+dcl-proc memberSym;
+  dcl-pi *n int(10);
+    k int(10) const;
+    nm varchar(64) const;
+    i int(10) const;
+  end-pi;
+  dcl-s d int(10);
+  dcl-s j int(10);
+  dcl-s u varchar(64);
+  dcl-s dk varchar(200);
+  d = dsOf(k: i);
+  if d = 0;
+    return 0;
+  endif;
+  u = up(nm);
+  dk = dsKey(d);
+  for j = 1 to nSY;
+    if SY(j).knd = 'SF' and SY(j).nu = u and up(SY(j).par) = dk and
+       SY(j).cpy = SY(d).cpy and SY(j).scope = SY(d).scope;
+      return j;
+    endif;
+  endfor;
+  return 0;
+end-proc;
+
+// add the subfields of SY(k) that start with pu to the list
+dcl-proc dsAdd;
+  dcl-pi *n int(10);
+    k int(10) const;
+    pu varchar(64) const;
+    i int(10) const;
+    lowerIt ind const;
+  end-pi;
+  dcl-s d int(10);
+  dcl-s j int(10);
+  dcl-s q int(10);
+  dcl-s n int(10);
+  dcl-s dup ind;
+  dcl-s u varchar(200);
+  dcl-s v varchar(200);
+  dcl-s fil char(10);
+  dcl-s lib char(10);
+  dcl-s pfx varchar(30);
+  dcl-s pn int(10);
+  dcl-s useAlias ind;
+  dcl-s sysNm char(10);
+  dcl-s longNm varchar(128);
+  dcl-s typ varchar(20);
+  dcl-s colLen int(10);
+  dcl-s scl int(10);
+  dcl-s txt varchar(50);
+  dcl-s nm varchar(128);
+  dcl-s ti varchar(60);
+  dcl-s dk varchar(200);
+  d = dsOf(k: i);
+  if d = 0;
+    return 0;
+  endif;
+  n = 0;
+  dk = dsKey(d);
+  // the subfields declared in the source (or its copy members)
+  for j = 1 to nSY;
+    if SY(j).knd <> 'SF' or up(SY(j).par) <> dk or
+       SY(j).cpy <> SY(d).cpy or SY(j).scope <> SY(d).scope;
+      iter;
+    endif;
+    if %len(SY(j).nu) < %len(pu) or
+       (pu <> '' and %subst(SY(j).nu: 1: %len(pu)) <> pu);
+      iter;
+    endif;
+    plAdd(padR(SY(j).nm: 24) + ' ' + sub(%trim(SY(j).def): 1: 70):
+          0: SY(j).nm);
+    n += 1;
+  endfor;
+  // externally described: EXTNAME('FILE'), EXT, or E in a D spec
+  u = up(SY(d).def);
+  v = kwName(kwVal(SY(d).def: 'EXTNAME'));
+  if v = '' and (%scan(' EXT ': u + ' ') > 0 or %scan(' EXT;': u) > 0);
+    v = SY(d).nu;
+  endif;
+  if v = '' and %len(u) >= 20 and %subst(u: 1: 4) <> 'DCL-' and
+     %subst(u: 17: 1) = 'E' and %subst(u: 19: 2) = 'DS';
+    v = SY(d).nu;
+  endif;
+  if v = '';
+    return n;
+  endif;
+  lib = '*LIBL';
+  if %scan('/': v) > 1;
+    lib = %subst(v: 1: %scan('/': v) - 1);
+    v = %subst(v: %scan('/': v) + 1);
+  endif;
+  fil = v;
+  lib = libOf(lib: fil);
+  if lib = ' ';
+    msg = 'File ' + %trim(fil) + ' of ' + SY(d).nm +
+          ' is not in the library list.';
+    return n;
+  endif;
+  // PREFIX('X_') or PREFIX(X_: n): the names as the program sees them
+  pfx = kwVal(SY(d).def: 'PREFIX');
+  pn = 0;
+  if pfx <> '';
+    q = %scan(':': pfx);
+    if q > 0;
+      monitor;
+        pn = %int(%trim(%subst(pfx: q + 1)));
+      on-error;
+        pn = 0;
+      endmon;
+      pfx = %subst(pfx: 1: q - 1);
+    endif;
+    pfx = %trim(pfx);
+    if %len(pfx) > 0 and %subst(pfx: 1: 1) = QUOTE;
+      pfx = kwName(pfx);
+    endif;
+  endif;
+  useAlias = %scan('ALIAS': u) > 0;
+  exec sql declare cxf cursor for
+    select system_column_name, varchar(column_name, 128), data_type,
+           length, coalesce(numeric_scale, 0),
+           varchar(coalesce(column_text, ''), 50)
+      from qsys2.syscolumns
+      where system_table_schema = :lib and system_table_name = :fil
+      order by ordinal_position;
+  exec sql open cxf;
+  dow sqlcode = 0;
+    exec sql fetch cxf into :sysNm, :longNm, :typ, :colLen, :scl, :txt;
+    if sqlcode <> 0;
+      leave;
+    endif;
+    if useAlias;
+      nm = %trim(longNm);
+    else;
+      nm = %trim(sysNm);
+    endif;
+    if pfx <> '';
+      if pn > 0 and pn < %len(nm);
+        nm = pfx + %subst(nm: pn + 1);
+      else;
+        nm = pfx + nm;
+      endif;
+    endif;
+    if lowerIt;
+      nm = %xlate(UPPERS: LOWERS: nm);
+    endif;
+    if %len(nm) < %len(pu) or
+       (pu <> '' and %subst(up(nm): 1: %len(pu)) <> pu);
+      iter;
+    endif;
+    dup = *off;
+    for q = 1 to popN;
+      if up(plKey(q)) = up(nm);
+        dup = *on;
+        leave;
+      endif;
+    endfor;
+    if dup;
+      iter;
+    endif;
+    ti = %trim(typ) + '(' + n2s(colLen);
+    if %trim(typ) = 'DECIMAL' or %trim(typ) = 'NUMERIC';
+      ti += ':' + n2s(scl);
+    endif;
+    ti += ')';
+    plAdd(padR(nm: 24) + ' ' + padR(ti: 16) + ' ' + %trim(txt): 0: nm);
+    n += 1;
+  enddo;
+  exec sql close cxf;
+  return n;
+end-proc;
+
+dcl-proc complete export;
+  dcl-pi *n;
+    i int(10) const;
+    col int(10) const;
+  end-pi;
+  dcl-s t varchar(4096);
+  dcl-s ws int(10);
+  dcl-s we int(10);
+  dcl-s pre varchar(64);
+  dcl-s pu varchar(64);
+  dcl-s k int(10);
+  dcl-s j int(10);
+  dcl-s pick int(10);
+  dcl-s w varchar(64);
+  dcl-s nw varchar(4096);
+  dcl-s dup ind;
+  dcl-s lst varchar(2000);
+  dcl-s p int(10);
+  dcl-s q int(10);
+  dcl-s op varchar(20);
+  dcl-s lowerIt ind;
+  dcl-s pr int(10);
+  dcl-s dcs int(10);
+  dcl-s dce int(10);
+  dcl-s dcb int(10);
+  dcl-s nchain int(10);
+  dcl-s chn varchar(64) dim(10);
+  dcl-s kd int(10);
+  dcl-s root varchar(64);
+  dcl-s unq ind;
+  dcl-s depth int(10);
+  dcl-s rb int(10);
+  t = lnGet(i);
+  if col > %len(t) + 1;
+    t = padR(t: col - 1);
+  endif;
+  // the part of the word before the cursor
+  ws = col;
+  if ws > %len(t) + 1;
+    ws = %len(t) + 1;
+  endif;
+  dow ws > 1 and (isNameCh(%subst(t: ws - 1: 1)) or
+                  %subst(t: ws - 1: 1) = '%');
+    ws -= 1;
+    if %subst(t: ws: 1) = '%';
+      leave;
+    endif;
+  enddo;
+  we = ws;
+  if we <= %len(t) and %subst(t: we: 1) = '%';
+    we += 1;
+  endif;
+  dow we <= %len(t) and isNameCh(%subst(t: we: 1));
+    we += 1;
+  enddo;
+  if col > ws and col - ws <= 64 and ws <= %len(t);
+    pre = %subst(t: ws: %min(col - ws: %len(t) - ws + 1));
+  else;
+    pre = '';
+  endif;
+  pu = up(pre);
+  lowerIt = (pre <> '' and %xlate(UPPERS: LOWERS: pre) = pre);
+  plClear();
+  busy('Looking for names...');
+  // a.b.<cursor>: the subfields (a(i).b also)
+  nchain = 0;
+  dcb = 0;
+  dcs = ws - 1;
+  dow dcs >= 2 and dcs <= %len(t) and %subst(t: dcs: 1) = '.' and
+      nchain < %elem(chn);
+    dce = dcs - 1;
+    // an index: skip back over (...)
+    if %subst(t: dce: 1) = ')';
+      depth = 1;
+      dow dce > 1 and depth > 0;
+        dce -= 1;
+        if %subst(t: dce: 1) = ')';
+          depth += 1;
+        elseif %subst(t: dce: 1) = '(';
+          depth -= 1;
+        endif;
+      enddo;
+      dce -= 1;
+    endif;
+    dcb = dce;
+    dow dcb > 1 and isNameCh(%subst(t: dcb - 1: 1));
+      dcb -= 1;
+    enddo;
+    if dce < dcb or dcb < 1 or not isNameCh(%subst(t: dcb: 1));
+      leave;
+    endif;
+    // names are kept first to last
+    for q = nchain downto 1;
+      chn(q + 1) = chn(q);
+    endfor;
+    chn(1) = %subst(t: dcb: dce - dcb + 1);
+    rb = dcb;
+    nchain += 1;
+    dcs = dcb - 1;
+  enddo;
+  if nchain > 0;
+    symBuild();
+    root = chn(1);
+    k = symFind(root: '': i);
+    if k = 0;
+      msg = root + ' is not a name SEEU knows in this source.';
+      return;
+    endif;
+    // not QUALIFIED (and no LIKEDS): RPG wants the subfield alone
+    unq = (nchain = 1 and SY(k).knd = 'DS' and
+           %scan('QUALIFIED': up(SY(k).def)) = 0 and
+           kwVal(SY(k).def: 'LIKEDS') = '');
+    for j = 2 to nchain;
+      kd = memberSym(k: chn(j): i);
+      if kd = 0;
+        msg = chn(j) + ' is not a subfield of ' + chn(j - 1) +
+              ' that SEEU knows.';
+        return;
+      endif;
+      k = kd;
+    endfor;
+    if pre = '' and %xlate(UPPERS: LOWERS: root) = root;
+      lowerIt = *on;
+    endif;
+    msg = '';
+    if dsAdd(k: pu: i: lowerIt) = 0;
+      if msg = '';
+        msg = 'No subfields of ' + chn(nchain);
+        if pre <> '';
+          msg += ' start with ' + pre;
+        endif;
+        msg += '.';
+      endif;
+      return;
+    endif;
+    if popN = 1;
+      pick = 1;
+    else;
+      pick = popList(' ' + chn(nchain) + '.' + pre + ' (' + n2s(popN) +
+                     ') ': 'Enter=Insert  F1=Help  F12=Cancel': *on:
+                     'SEEU/COMPLETE');
+    endif;
+    if pick < 1;
+      return;
+    endif;
+    w = plKey(pick);
+    // not qualified: the whole a.<start> becomes the subfield
+    if unq;
+      ws = rb;
+    endif;
+    nw = '';
+    if ws > 1;
+      nw = %subst(t: 1: ws - 1);
+    endif;
+    nw += w;
+    if we <= %len(t);
+      nw += %subst(t: we);
+    endif;
+    if (not S.stmf and S.maxLen > 0 and %len(%trimr(nw)) > S.maxLen) or
+       (not isFF() and %len(%trimr(nw)) > 80);
+      msg = 'The record would be too long for ' + w + '.';
+      return;
+    endif;
+    lnSet(i: nw);
+    touch(i);
+    S.csrIdx = i;
+    S.csrCol = ws + %len(w);
+    msg = sub(%trim(plTxt(pick)): 1: 120);
+    if unq;
+      msg = root + ' is not QUALIFIED: its subfields are used by their own ' +
+            'name. ' + msg;
+    endif;
+    return;
+  endif;
+  if %len(pu) > 0 and %subst(pu: 1: 1) = '%';
+    bifInit();
+    for k = 1 to nBif;
+      if %subst(bifNm(k): 1: %min(%len(pu): %len(bifNm(k)))) = pu and
+         %len(bifNm(k)) >= %len(pu);
+        w = bifNm(k);
+        if lowerIt;
+          w = %xlate(UPPERS: LOWERS: w);
+        endif;
+        plAdd(bifSg(k): 0: w);
+      endif;
+    endfor;
+  else;
+    symBuild();
+    pr = procOf(i);
+    // names of the source (locals of the procedure first)
+    for j = 1 to 2;
+      for k = 1 to nSY;
+        if SY(k).scope = -1 or (SY(k).scope > 0 and SY(k).scope <> pr);
+          iter;
+        endif;
+        if (j = 1 and not (SY(k).scope > 0)) or (j = 2 and SY(k).scope > 0);
+          iter;
+        endif;
+        if %len(SY(k).nu) < %len(pu) or
+           (pu <> '' and %subst(SY(k).nu: 1: %len(pu)) <> pu);
+          iter;
+        endif;
+        dup = *off;
+        for q = 1 to popN;
+          if up(plKey(q)) = SY(k).nu;
+            dup = *on;
+            leave;
+          endif;
+        endfor;
+        if not dup;
+          plAdd(padR(SY(k).nm: 24) + ' ' + kindName(SY(k).knd) +
+                parTxt(k): 0: SY(k).nm);
+        endif;
+      endfor;
+    endfor;
+    // operation codes and declarations
+    lst = R4FREE1 + R4FREE2;
+    p = 1;
+    dow p <= %len(lst);
+      q = %scan(' ': lst: p);
+      if q = 0;
+        q = %len(lst) + 1;
+      endif;
+      if q > p;
+        op = %subst(lst: p: q - p);
+        if %len(op) >= %len(pu) and (pu = '' or
+           %subst(op: 1: %len(pu)) = pu);
+          w = op;
+          if lowerIt or pre = '';
+            w = %xlate(UPPERS: LOWERS: w);
+          endif;
+          plAdd(padR(w: 24) + ' operation code or declaration': 0: w);
+        endif;
+      endif;
+      p = q + 1;
+    enddo;
+  endif;
+  if popN = 0;
+    msg = 'Nothing starts with ' + pre + '.';
+    return;
+  endif;
+  if popN = 1;
+    pick = 1;
+  else;
+    if pre = '';
+      pick = popList(' Names (' + n2s(popN) + ') ':
+                     'Enter=Insert  F1=Help  F12=Cancel': *on:
+                     'SEEU/COMPLETE');
+    else;
+      pick = popList(' ' + pre + '... (' + n2s(popN) + ') ':
+                     'Enter=Insert  F1=Help  F12=Cancel': *on:
+                     'SEEU/COMPLETE');
+    endif;
+  endif;
+  if pick < 1;
+    return;
+  endif;
+  w = plKey(pick);
+  nw = '';
+  if ws > 1;
+    nw = %subst(t: 1: ws - 1);
+  endif;
+  nw += w;
+  if we <= %len(t);
+    nw += %subst(t: we);
+  endif;
+  if (not S.stmf and S.maxLen > 0 and %len(%trimr(nw)) > S.maxLen) or
+     (not isFF() and %len(%trimr(nw)) > 80);
+    msg = 'The record would be too long for ' + w + '.';
+    return;
+  endif;
+  lnSet(i: nw);
+  touch(i);
+  S.csrIdx = i;
+  S.csrCol = ws + %len(w);
+  if %subst(w: 1: 1) = '%';
+    msg = bifSig(w);
+  else;
+    k = symFind(w: '': i);
+    if k > 0 and (SY(k).knd = 'PR' or SY(k).knd = 'PC');
+      msg = sub(SY(k).def: 1: 120);
+    elseif k > 0;
+      msg = SY(k).nm + ': ' + kindName(SY(k).knd) + parTxt(k);
+    else;
+      msg = '';
+    endif;
+  endif;
+end-proc;
