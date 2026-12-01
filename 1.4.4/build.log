@@ -1,0 +1,15 @@
+RNS9305: Module SEEU placed in library CESCO2. 00 highest severity. Created on 26-12-01 at 15:39:02.
+RNS9305: Module SEEUUTL placed in library CESCO2. 00 highest severity. Created on 26-12-01 at 15:39:03.
+RNS9305: Module SEEUSCR placed in library CESCO2. 00 highest severity. Created on 26-12-01 at 15:39:03.
+RNS9305: Module SEEUIO placed in library CESCO2. 00 highest severity. Created on 26-12-01 at 15:39:04.
+RNS9305: Module SEEUSYN placed in library CESCO2. 00 highest severity. Created on 26-12-01 at 15:39:05.
+RNS9305: Module SEEUEDT placed in library CESCO2. 00 highest severity. Created on 26-12-01 at 15:39:06.
+RNS9305: Module SEEUPNL placed in library CESCO2. 00 highest severity. Created on 26-12-01 at 15:39:07.
+RNS9305: Module SEEUBLK placed in library CESCO2. 00 highest severity. Created on 26-12-01 at 15:39:08.
+RNS9305: Module SEEUSYM placed in library CESCO2. 00 highest severity. Created on 26-12-01 at 15:39:10.
+RNS9305: Module SEEULNT placed in library CESCO2. 00 highest severity. Created on 26-12-01 at 15:39:11.
+RNS9305: Module SEEUTAB placed in library CESCO2. 00 highest severity. Created on 26-12-01 at 15:39:11.
+RNS9305: Module SEEUFND placed in library CESCO2. 00 highest severity. Created on 26-12-01 at 15:39:12.
+CPD5A04: Warning messages issued when panel group SEEU created.
+SEEU built in CESCO2: ADDLIBLE CESCO2, then SEEU SRCFILE(lib/file) SRCMBR(member) or SEEU STMF('/path/file')
+rc=0
