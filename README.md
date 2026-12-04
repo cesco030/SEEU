@@ -4,8 +4,8 @@ A 5250 source editor that looks and works like SEU, with the things you miss
 from RDi when you are on a green screen. One program, one command: it edits
 source members and IFS stream files, in 24x80 and 27x132.
 
-**Download:** [seeu-1.4.4-objects.savf](https://github.com/cesco030/SEEU/releases/download/v1.4.4/seeu-1.4.4-objects.savf)
-(release [v1.4.4](https://github.com/cesco030/SEEU/releases/tag/v1.4.4), built on PUB400.COM from this repository) - [install](#install)
+**Download:** [seeu-1.4.6-objects.savf](https://github.com/cesco030/SEEU/releases/download/v1.4.6/seeu-1.4.6-objects.savf)
+(release [v1.4.6](https://github.com/cesco030/SEEU/releases/tag/v1.4.6), built on PUB400.COM from this repository) - [install](#install)
 
 > **Experimental.** A spare-time project, offered as it is: no support, no
 > warranty, no promise of updates. It is used every day on real sources, but
@@ -25,8 +25,13 @@ source members and IFS stream files, in 24x80 and 27x132.
 - **SEU as you know it:** the same displays, line commands (A B C CC D DD I M MM O
   RP W X...), FIND / CHANGE, F4 prompts for RPG IV, RPG III and DDS, syntax check
   of each record (RPG IV fixed and free, RPG III, CL / CMD / binder source through
-  the command analyzer), F7 Verify with the real compiler and the errors on their
-  records.
+  the command analyzer).
+- **F7 Verify or Compile:** the compiler checks the records on the display, or
+  compiles the source into a program, module or service program (RPGLE,
+  SQLRPGLE, CLLE), a file (PF, LF, DSPF, PRTF; an existing PF is changed with
+  CHGPF and keeps its data), a command or a panel group. The errors land on
+  their records (F8 = next); F4 shows the command in the IBM i prompter first;
+  an ILE object gets its source file and member in DSPOBJD, as OPM objects do.
 - **Free-form RPG like in RDi:** Enter opens and splits lines, indentation
   follows the blocks (`INDENT` re-indents a member), F18 jumps between the start,
   middle and end of a block, `CHECK` finds blocks that are not closed.
@@ -55,15 +60,15 @@ source members and IFS stream files, in 24x80 and 27x132.
 IBM i 7.5. The objects were saved from library CESCO2 on PUB400; restore them
 into any library (here `SEEU`).
 
-1. Download `seeu-1.4.4-objects.savf` from the release.
+1. Download `seeu-1.4.6-objects.savf` from the release.
 2. Put it on the IBM i in binary, for example into `/tmp` with ACS or FTP, then:
    ```
    CRTSAVF FILE(QGPL/SEEU)
-   CPYFRMSTMF FROMSTMF('/tmp/seeu-1.4.4-objects.savf') TOMBR('/QSYS.LIB/QGPL.LIB/SEEU.FILE') MBROPT(*REPLACE) CVTDTA(*NONE)
+   CPYFRMSTMF FROMSTMF('/tmp/seeu-1.4.6-objects.savf') TOMBR('/QSYS.LIB/QGPL.LIB/SEEU.FILE') MBROPT(*REPLACE) CVTDTA(*NONE)
    CRTLIB LIB(SEEU)
    RSTOBJ OBJ(SEEU) SAVLIB(CESCO2) DEV(*SAVF) SAVF(QGPL/SEEU) RSTLIB(SEEU)
    ```
-   (FTP: `binary`, then `put seeu-1.4.4-objects.savf QGPL/SEEU` into an existing save file.
+   (FTP: `binary`, then `put seeu-1.4.6-objects.savf QGPL/SEEU` into an existing save file.
    A library in an independent ASP needs `RSTASPDEV(<asp>)` on RSTOBJ.)
 3. The command finds its program and help through the library list. Either
    `ADDLIBLE SEEU`, or tie it to its library once:

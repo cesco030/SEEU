@@ -187,6 +187,72 @@ dcl-proc mbrInfo export;
   return *on;
 end-proc;
 
+// the source of an ILE object, as a compiler of an OPM object records it
+// (DSPOBJD "Source file", "Member" and the change date of the member):
+// QLICOBJD keys 1 and 2. '' when done, else the message id.
+dcl-proc setObjSrc export;
+  dcl-pi *n varchar(7);
+    lib char(10) const;
+    obj char(10) const;
+    typ char(10) const;
+    srcLib char(10) const;
+    srcFile char(10) const;
+    mbr char(10) const;
+  end-pi;
+  dcl-pr QLICOBJD extpgm('QLICOBJD');
+    rlib char(10);
+    qobj char(20) const;
+    otyp char(10) const;
+    info char(100) const options(*varsize);
+    err likeds(ErrX_t);
+  end-pr;
+  dcl-ds m qualified;
+    bret int(10);
+    bavl int(10);
+    file char(10);
+    lib char(10);
+    mbr char(10);
+    attr char(10);
+    stype char(10);
+    crt char(13);
+    chg char(13);
+    rest char(172);
+  end-ds;
+  dcl-ds ci qualified;
+    n int(10) inz(2);
+    k1 int(10) inz(1);
+    l1 int(10) inz(30);
+    src char(30);
+    k2 int(10) inz(2);
+    l2 int(10) inz(13);
+    dt char(13);
+  end-ds;
+  dcl-s rlib char(10);
+  ErrX.prov = 256;
+  ErrX.avail = 0;
+  monitor;
+    QUSRMBRD(m: %size(m): 'MBRD0100': srcFile + srcLib: mbr: '0': ErrX);
+  on-error;
+    return 'QUSRMBRD';
+  endmon;
+  if ErrX.avail > 0;
+    return ErrX.msgid;
+  endif;
+  ci.src = m.file + m.lib + m.mbr;
+  ci.dt = m.chg;
+  ErrX.prov = 256;
+  ErrX.avail = 0;
+  monitor;
+    QLICOBJD(rlib: obj + lib: typ: ci: ErrX);
+  on-error;
+    return 'QLICOBJD';
+  endmon;
+  if ErrX.avail > 0;
+    return ErrX.msgid;
+  endif;
+  return '';
+end-proc;
+
 //---------------------------------------------------------------------
 // /COPY member without a library, as the compiler looks for it: every
 // file of that name in the library list, in order, until one has the

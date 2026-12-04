@@ -65,6 +65,7 @@ to see the help of the place where the cursor is.
 :IMHELP NAME='SEEU/EDIT/FKEYS'.
 :IMHELP NAME='SEEU/SYNTAX'.
 :IMHELP NAME='SEEU/VERIFY'.
+:IMHELP NAME='SEEU/COMPILE'.
 :IMHELP NAME='SEEU/PROMPT'.
 :IMHELP NAME='SEEU/EXIT'.
 :IMHELP NAME='SEEU/DEFAULTS'.
@@ -361,8 +362,9 @@ labels and subroutines). Choose one to go to it. See Outline.
 commands and exclusions, and shows the records again. What you typed
 is not processed.
 :PT.F7=Verify
-:PD.The compiler checks the whole source as it is on the display. See
-Verify.
+:PD.Shows the Verify or Compile display&colon. Enter verifies (the
+compiler checks the whole source as it is on the display), or, with
+action 2, compiles the source into an object. See Verify or Compile.
 :PT.F8=Next error
 :PD.Goes to the next record with a syntax or compiler error, like
 FIND *ERR.
@@ -555,7 +557,10 @@ compiler checks (unused definitions, unchecked SQL and more) and lists
 the findings. LINT W lists only the warnings; LINT N goes to the next
 finding. See Lint.
 :PT.VERIFY
-:PD.Like F7&colon. the compiler checks the source.
+:PD.The compiler checks the source at once, without the display of F7.
+:PT.COMPILE
+:PD.Shows the Verify or Compile display with action 2 (Compile). CRT is
+the same.
 :PT.RESEQ <start <increment>>
 :PD.New sequence numbers now (the Exit display can do it at the end).
 :PT.number
@@ -613,6 +618,112 @@ F8 goes from one to the next. Errors in copy members are counted in
 the message at the bottom. /COPY and /INCLUDE members are found as
 the compiler finds them&colon. through the library list, and for a
 stream file also in its directory.
+:EHELP.
+:HELP NAME='SEEU/COMPILE'.Verify or Compile - Help
+:XH3.Verify or Compile (F7)
+:P.F7 shows this display. Press Enter as it comes to verify, as F7 did
+before&colon. the compiler checks the records on the display and
+creates nothing (see Verify). Type 2 in Action to compile the source
+into an object instead. The choices are kept for the session; the
+object name and library are kept for each source.
+:P.Compile works on the source as it is saved, so a changed source is
+saved first when Save the changes first is Y. The compiler runs in your
+job with OPTION(*EVENTF)&colon. as with Verify, every record with an
+error gets the message and is shown in red, F8 goes from one to the
+next, and the message line tells whether the object was created. The
+compile listing goes to your spooled files as usual.
+:P.The compilers of ILE objects (programs, modules and service programs
+of RPGLE, SQLRPGLE and CLLE) do not record the source in the object
+description. After a compile from a member SEEU records it, as the OPM
+compilers do&colon. DSPOBJD then shows the source file, library and
+member, and the date the member was last changed (Change Object
+Description API, QLICOBJD).
+:P.The commands, by source type&colon.
+:UL.
+:LI.RPGLE&colon. CRTBNDRPG (*PGM), CRTRPGMOD (*MODULE), or CRTRPGMOD
+into QTEMP followed by CRTSRVPGM EXPORT(*ALL) (*SRVPGM)
+:LI.SQLRPGLE&colon. CRTSQLRPGI with OBJTYPE(*PGM), *MODULE or *SRVPGM
+:LI.CLLE&colon. CRTBNDCL, CRTCLMOD, or CRTCLMOD and CRTSRVPGM
+:LI.RPG and CLP&colon. CRTRPGPGM and CRTCLPGM (no messages on the
+records&colon. see the listing)
+:LI.PF, LF, DSPF, PRTF&colon. the CRT command of the file. A display,
+printer or logical file that exists is deleted and created again; a
+physical file that exists is changed with CHGPF, which keeps its data.
+:LI.CMD&colon. CRTCMD with PGM(*LIBL/object name); PNLGRP&colon.
+CRTPNLGRP
+:EUL.
+:P.A stream file can be compiled when it is RPGLE, SQLRPGLE or CLLE
+(SRCSTMF). The lines under the fields show the command that Compile
+runs with the values shown.
+:PARML.
+:PT.F4=Prompt the command
+:PD.Compiles after showing the command in the IBM i prompter, where
+any parameter can be changed. For a service program built in two steps,
+the CRTSRVPGM command is prompted.
+:PT.F5=Refresh
+:PD.The values SEEU proposes for this source.
+:PT.F7=Verify
+:PD.Verifies at once, whatever Action says&colon. F7 twice from the
+source is always Verify.
+:PT.F3=Exit, F12=Cancel
+:PD.Back to the source; nothing is verified or compiled.
+:EPARML.
+:EHELP.
+:HELP NAME='SEEU/COMPILE/ACTION'.Action - Help
+:XH4.Action
+:P.1 verifies&colon. the compiler checks the records as they are on
+the display, nothing is created. 2 compiles the saved source into the
+object named below. The display shows 1 the first time, then the action
+chosen last. With nothing to compile into for the source type, F7
+verifies at once.
+:EHELP.
+:HELP NAME='SEEU/COMPILE/OBJECT'.Object - Help
+:XH4.Object and library
+:P.The name of the object to create and its library. For a member, SEEU
+proposes the member name and the library of the source file; for a
+stream file, the file name without its extension and *CURLIB (the
+current library of the job). You need the authority to create objects
+in the library.
+:EHELP.
+:HELP NAME='SEEU/COMPILE/KIND'.Object type - Help
+:XH4.Object type
+:P.For RPGLE, SQLRPGLE and CLLE&colon. *PGM (a program), *MODULE (a
+module to be bound later) or *SRVPGM (a service program exporting all
+its procedures). SEEU proposes *MODULE for a source with NOMAIN, else
+*PGM. For the other source types the type is fixed.
+:EHELP.
+:HELP NAME='SEEU/COMPILE/REPLACE'.Replace object - Help
+:XH4.Replace object
+:P.Y replaces an object of the same name (REPLACE(*YES)); the old one
+goes to QRPLOBJ while it is in use. N stops when the object exists. For
+a file, Y deletes and creates a display, printer or logical file again,
+and changes a physical file with CHGPF, keeping its data.
+:EHELP.
+:HELP NAME='SEEU/COMPILE/DBGVIEW'.Debugging view - Help
+:XH4.Debugging view
+:P.DBGVIEW for RPGLE, SQLRPGLE and CLLE&colon. *SOURCE (the default
+here), *LIST, *STMT, *ALL or *NONE. Not every compiler takes every
+value&colon. CRTSQLRPGI does not take *ALL.
+:EHELP.
+:HELP NAME='SEEU/COMPILE/TGTRLS'.Target release - Help
+:XH4.Target release
+:P.TGTRLS&colon. *CURRENT, *PRV or a release such as V7R4M0, for an
+object to be saved and restored on an older release.
+:EHELP.
+:HELP NAME='SEEU/COMPILE/OTHER'.Other parameters - Help
+:XH4.Other parameters
+:P.More parameters, written as on a command line, added to the compile
+command&colon. for example DFTACTGRP(*NO) ACTGRP(*CALLER) or
+BNDDIR(MYLIB/MYDIR). For a service program built in two steps they go
+to the module (the first command). A parameter given here and also by
+SEEU makes the command fail&colon. use F4 to change those.
+:EHELP.
+:HELP NAME='SEEU/COMPILE/SAVE'.Save first - Help
+:XH4.Save the changes first
+:P.Shown when the source has changes that are not saved. Y saves the
+source (as the SAVE command does) and then compiles it. N compiles the
+source as it was last saved&colon. the messages may then not match the
+records on the display.
 :EHELP.
 :HELP NAME='SEEU/STMFNOTES'.Stream files - Help
 :XH3.Stream files

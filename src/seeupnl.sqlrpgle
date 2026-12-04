@@ -14,11 +14,30 @@ end-pr;
 dcl-s sysHist varchar(400) dim(20);
 dcl-s nSysHist int(10);
 dcl-s lastVerify varchar(200);
+// Verify / Compile display (F7): the choices, kept for the session; the
+// object name and library belong to the source in cplKey
+dcl-s cplAct char(1) inz('1');
+dcl-s cplKey varchar(600);
+dcl-s cplObj char(10);
+dcl-s cplLib char(10);
+dcl-s cplKind varchar(10);
+dcl-s cplRepl char(1) inz('Y');
+dcl-s cplDbg varchar(10) inz('*SOURCE');
+dcl-s cplTgt varchar(10) inz('*CURRENT');
+dcl-s cplOther varchar(200);
+// what the events of the last check or compile held
+dcl-s evErr int(10);
+dcl-s evWarn int(10);
+dcl-s evHi int(10);
+dcl-s evOther int(10);
+dcl-s evOth varchar(240);
+dcl-s evFirst int(10);
 dcl-c LINTRULES ' UNUSED SHADOW COPY SQLCHK SELALL NEST LITDUP OLDOP +
                 NUMIND GLOBSR CONSTCASE ';
 
 // tokens of an SEU command
 dcl-s lastSrch varchar(80);
+dcl-c AF7 x'37';
 dcl-ds TK qualified inz;
   n int(10);
   t varchar(160) dim(12);
@@ -1599,6 +1618,8 @@ dcl-proc seuCmd export;
     doHide();
   when v = 'VERIFY' or v = 'VER';
     verify();
+  when v = 'COMPILE' or v = 'CRT';
+    compilePanel('C');
   when v = 'CHECK' or v = 'CHK';
     if not canCheck();
       msg = 'There is no syntax checker for source type ' +
@@ -1823,6 +1844,145 @@ dcl-proc hasNomain;
   return *off;
 end-proc;
 
+// the events of a compiler (EVFEVENT member evMbr in evLib): messages on
+// the records, counts in evErr, evWarn, evHi, evOther, evOth, evFirst.
+// The source is the file whose name holds mainNames (or alt).
+dcl-proc readEvents;
+  dcl-pi *n ind;
+    evLib char(10) const;
+    evMbr char(10) const;
+    mainNames varchar(600) const;
+    alt varchar(20) const;
+    lbl varchar(20) const;
+  end-pi;
+  dcl-s rec varchar(1000);
+  dcl-s st varchar(300);
+  dcl-s w1 varchar(512);
+  dcl-s fid varchar(10);
+  dcl-s mainFid varchar(10);
+  dcl-s fname varchar(512);
+  dcl-s rp int(10);
+  dcl-s ln2 int(10);
+  dcl-s sev int(10);
+  dcl-s mid varchar(10);
+  dcl-s mtx varchar(400);
+  dcl-s map int(10) dim(262000) based(pMap);
+  dcl-s pMap pointer;
+  dcl-s nd int(10);
+  dcl-s j int(10);
+  evErr = 0;
+  evWarn = 0;
+  evHi = 0;
+  evOther = 0;
+  evOth = '';
+  evFirst = 0;
+  exec sql drop alias qtemp.seeue;
+  st = 'create alias qtemp.seeue for "' + %trim(evLib) +
+       '".evfevent ("' + %trim(evMbr) + '")';
+  exec sql execute immediate :st;
+  if sqlcode < 0;
+    msg = lbl + ': the compiler wrote no events (' +
+          msgText(lastMsgId: '') + ').';
+    return *off;
+  endif;
+  // record number of the compiler = n-th data record
+  nd = 0;
+  pMap = %alloc((nL + 1) * 4);
+  for j = 1 to nL;
+    if LN(j).kind = ' ';
+      nd += 1;
+      map(nd) = j;
+      lnSetMsg(j: '');
+    endif;
+  endfor;
+  st = 'SELECT CAST(EVFEVENT AS VARCHAR(400)) FROM QTEMP.SEEUE';
+  exec sql prepare SEVT from :st;
+  if sqlcode < 0;
+    st = 'SELECT * FROM QTEMP.SEEUE';
+    exec sql prepare SEVT from :st;
+  endif;
+  exec sql declare CSRE cursor for SEVT;
+  exec sql open CSRE;
+  if sqlcode < 0;
+    // no events: the compiler stopped before it could check anything
+    dealloc(n) pMap;
+    exec sql drop alias qtemp.seeue;
+    msg = lbl + ': the compiler stopped with ' + %trim(lastMsgId) +
+          ' before it checked the source (DSPJOBLOG shows why).';
+    return *off;
+  endif;
+  mainFid = '';
+  evErr = 0;
+  evWarn = 0;
+  evOther = 0;
+  evHi = 0;
+  evOth = '';
+  evFirst = 0;
+  dow sqlcode >= 0;
+    exec sql fetch CSRE into :rec;
+    if sqlcode <> 0 and sqlcode <> 1 and sqlcode <> 326;
+      leave;
+    endif;
+    w1 = wordAt(rec: 1: rp);
+    select;
+    when w1 = 'PROCESSOR';
+      mainFid = '';
+    when w1 = 'FILEID';
+      fid = wordAt(rec: 3: rp);
+      fname = up(wordAt(rec: 6: rp));
+      if mainFid = '' and (%scan(mainNames: fname) > 0 or
+         (alt <> '' and %scan(alt: fname) > 0));
+        mainFid = fid;
+      endif;
+    when w1 = 'ERROR';
+      fid = wordAt(rec: 3: rp);
+      ln2 = toInt(wordAt(rec: 6: rp): 0);
+      mid = wordAt(rec: 10: rp);
+      sev = toInt(wordAt(rec: 12: rp): 0);
+      w1 = wordAt(rec: 13: rp);
+      if rp > 0 and rp <= %len(rec);
+        mtx = %trim(%subst(rec: rp));
+      else;
+        mtx = '';
+      endif;
+      if sev < 10;
+        iter;
+      endif;
+      if sev > evHi;
+        evHi = sev;
+      endif;
+      // a message without a record (compile stopped, n errors found):
+      // only its severity counts
+      if ln2 <= 0 and fid = mainFid;
+        iter;
+      endif;
+      if sev >= 20;
+        evErr += 1;
+      else;
+        evWarn += 1;
+      endif;
+      if fid = mainFid and ln2 >= 1 and ln2 <= nd;
+        j = map(ln2);
+        if LN(j).mlen = 0 or sev >= 20;
+          lnSetMsg(j: %trim(mid) + ' ' + mtx);
+        endif;
+        if sev >= 20 and (evFirst = 0 or j < evFirst);
+          evFirst = j;
+        endif;
+      else;
+        evOther += 1;
+        if evOth = '';
+          evOth = %trim(mid) + ' ' + mtx;
+        endif;
+      endif;
+    endsl;
+  enddo;
+  exec sql close CSRE;
+  exec sql drop alias qtemp.seeue;
+  dealloc(n) pMap;
+  return *on;
+end-proc;
+
 dcl-proc verify export;
   dcl-s cmd varchar(1000);
   dcl-s src varchar(700);
@@ -1922,121 +2082,570 @@ dcl-proc verify export;
   cl('DLTF FILE(QTEMP/SEEUCHK)');
   cl('RMVM FILE(QTEMP/EVFEVENT) MBR(SEEUCHK)');
   cl(cmd);
-  // read the events file
-  exec sql drop alias qtemp.seeue;
-  exec sql create alias qtemp.seeue for qtemp.evfevent (seeuchk);
-  if sqlcode < 0;
-    msg = 'Verify: the compiler wrote no events (' + msgText(lastMsgId: '')
-          + ').';
+  if not readEvents('QTEMP': 'SEEUCHK': mainNames: 'SEEUV': 'Verify');
+    if S.stmf;
+      ifsUnlink(tmp);
+    endif;
     return;
   endif;
-  // record number of the compiler = n-th data record
-  nd = 0;
-  pMap = %alloc((nL + 1) * 4);
-  for j = 1 to nL;
-    if LN(j).kind = ' ';
-      nd += 1;
-      map(nd) = j;
-      lnSetMsg(j: '');
-    endif;
-  endfor;
-  st = 'SELECT CAST(EVFEVENT AS VARCHAR(400)) FROM QTEMP.SEEUE';
-  exec sql prepare SEVT from :st;
-  if sqlcode < 0;
-    st = 'SELECT * FROM QTEMP.SEEUE';
-    exec sql prepare SEVT from :st;
-  endif;
-  exec sql declare CSRE cursor for SEVT;
-  exec sql open CSRE;
-  if sqlcode < 0;
-    // no events: the compiler stopped before it could check anything
-    dealloc(n) pMap;
-    msg = 'Verify: the compiler stopped with ' + %trim(lastMsgId) +
-          ' before it checked the source (DSPJOBLOG shows why).';
-    return;
-  endif;
-  mainFid = '';
-  nErr = 0;
-  nWarn = 0;
-  nOther = 0;
-  hi = 0;
-  oth = '';
-  firstIdx = 0;
-  dow sqlcode >= 0;
-    exec sql fetch CSRE into :rec;
-    if sqlcode <> 0 and sqlcode <> 1 and sqlcode <> 326;
-      leave;
-    endif;
-    w1 = wordAt(rec: 1: rp);
-    select;
-    when w1 = 'PROCESSOR';
-      mainFid = '';
-    when w1 = 'FILEID';
-      fid = wordAt(rec: 3: rp);
-      fname = up(wordAt(rec: 6: rp));
-      if mainFid = '' and (%scan(mainNames: fname) > 0 or
-         %scan('SEEUV': fname) > 0);
-        mainFid = fid;
-      endif;
-    when w1 = 'ERROR';
-      fid = wordAt(rec: 3: rp);
-      ln2 = toInt(wordAt(rec: 6: rp): 0);
-      mid = wordAt(rec: 10: rp);
-      sev = toInt(wordAt(rec: 12: rp): 0);
-      w1 = wordAt(rec: 13: rp);
-      if rp > 0 and rp <= %len(rec);
-        mtx = %trim(%subst(rec: rp));
-      else;
-        mtx = '';
-      endif;
-      if sev < 10;
-        iter;
-      endif;
-      if sev >= 20;
-        nErr += 1;
-      else;
-        nWarn += 1;
-      endif;
-      if sev > hi;
-        hi = sev;
-      endif;
-      if fid = mainFid and ln2 >= 1 and ln2 <= nd;
-        j = map(ln2);
-        if LN(j).mlen = 0 or sev >= 20;
-          lnSetMsg(j: %trim(mid) + ' ' + mtx);
-        endif;
-        if sev >= 20 and (firstIdx = 0 or j < firstIdx);
-          firstIdx = j;
-        endif;
-      else;
-        nOther += 1;
-        if oth = '';
-          oth = %trim(mid) + ' ' + mtx;
-        endif;
-      endif;
-    endsl;
-  enddo;
-  exec sql close CSRE;
-  exec sql drop alias qtemp.seeue;
-  dealloc(n) pMap;
   if S.stmf;
     ifsUnlink(tmp);
   endif;
-  if nErr = 0 and nWarn = 0;
+  if evErr = 0 and evWarn = 0;
     msg = 'Verify: no errors found by the compiler.';
     S.verified = *on;
   else;
-    msg = 'Verify: ' + n2s(nErr) + ' errors, ' + n2s(nWarn) + ' warnings, ' +
-          'highest severity ' + n2s(hi) + ' (F8 = next).';
-    if nOther > 0;
-      msg += ' In copy members: ' + oth;
+    msg = 'Verify: ' + n2s(evErr) + ' errors, ' + n2s(evWarn) +
+          ' warnings, highest severity ' + n2s(evHi) + ' (F8 = next).';
+    if evOther > 0;
+      msg += ' In copy members: ' + evOth;
     endif;
   endif;
   lastVerify = msg;
-  if firstIdx > 0;
-    showRec(firstIdx);
-    S.csrIdx = firstIdx;
+  if evFirst > 0;
+    showRec(evFirst);
+    S.csrIdx = evFirst;
   endif;
+end-proc;
+
+//=====================================================================
+// Verify / Compile display (F7)
+//=====================================================================
+
+// the kinds of object a source type can be compiled into ('' = none)
+dcl-proc cplKinds;
+  dcl-pi *n varchar(40);
+  end-pi;
+  dcl-s t varchar(10);
+  t = up(%trim(S.srcType));
+  select;
+  when t = 'RPGLE' or t = 'SQLRPGLE' or t = 'CLLE';
+    return '*PGM, *MODULE, *SRVPGM';
+  when S.stmf;
+    return '';
+  when t = 'RPG' or t = 'CLP' or t = 'CL';
+    return '*PGM';
+  when t = 'PF' or t = 'LF' or t = 'DSPF' or t = 'PRTF';
+    return '*FILE';
+  when t = 'CMD';
+    return '*CMD';
+  when t = 'PNLGRP';
+    return '*PNLGRP';
+  endsl;
+  return '';
+end-proc;
+
+dcl-proc cplWord;
+  dcl-pi *n varchar(20);
+    k varchar(10) const;
+  end-pi;
+  select;
+  when k = '*PGM';
+    return 'Program';
+  when k = '*MODULE';
+    return 'Module';
+  when k = '*SRVPGM';
+    return 'Service program';
+  when k = '*FILE';
+    return 'File';
+  when k = '*CMD';
+    return 'Command';
+  endsl;
+  return 'Panel group';
+end-proc;
+
+// the choices for a source shown for the first time
+dcl-proc cplDefaults;
+  dcl-s key varchar(600);
+  dcl-s b varchar(512);
+  dcl-s p int(10);
+  dcl-s ks varchar(40);
+  if S.stmf;
+    key = S.path;
+  else;
+    key = %trim(S.lib) + '/' + %trim(S.file) + '(' + %trim(S.mbr) + ')';
+  endif;
+  if key = cplKey;
+    return;
+  endif;
+  cplKey = key;
+  if S.stmf;
+    b = baseName(S.path);
+    p = %scanr('.': b);
+    if p > 1;
+      b = %subst(b: 1: p - 1);
+    endif;
+    cplObj = up(%subst(b + '          ': 1: 10));
+    cplLib = '*CURLIB';
+  else;
+    cplObj = S.mbr;
+    cplLib = S.lib;
+  endif;
+  // the first kind of the list; a NOMAIN source is a module
+  ks = cplKinds() + ',';
+  cplKind = %subst(ks: 1: %scan(',': ks) - 1);
+  if cplKind = '*PGM' and %scan('*MODULE': ks) > 0 and hasNomain();
+    cplKind = '*MODULE';
+  endif;
+end-proc;
+
+// the compile command(s): c2 = a second one (CRTSRVPGM of a module made in
+// QTEMP) or ''; evLib = where the compiler writes its events ('' = none)
+dcl-proc cplBuild;
+  dcl-pi *n varchar(1500);
+    c2 varchar(800);
+    evLib char(10);
+  end-pi;
+  dcl-s t varchar(10);
+  dcl-s o varchar(21);
+  dcl-s src varchar(700);
+  dcl-s c varchar(1500);
+  dcl-s ile varchar(60);
+  dcl-s rep varchar(14);
+  dcl-s two ind;
+  t = up(%trim(S.srcType));
+  o = %trim(cplLib) + '/' + %trim(cplObj);
+  c2 = '';
+  evLib = cplLib;
+  if S.stmf;
+    src = 'SRCSTMF(' + QUOTE + qq(S.path) + QUOTE + ')';
+  else;
+    src = 'SRCFILE(' + %trim(S.lib) + '/' + %trim(S.file) + ') SRCMBR(' +
+          %trim(S.mbr) + ')';
+  endif;
+  rep = ' REPLACE(*NO)';
+  if cplRepl = 'Y';
+    rep = ' REPLACE(*YES)';
+  endif;
+  ile = ' DBGVIEW(' + cplDbg + ') TGTRLS(' + cplTgt + ')';
+  two = (cplKind = '*SRVPGM' and t <> 'SQLRPGLE');
+  if two;
+    // a module in QTEMP, then the service program from it
+    o = 'QTEMP/' + %trim(cplObj);
+    evLib = 'QTEMP';
+    c2 = 'CRTSRVPGM SRVPGM(' + %trim(cplLib) + '/' + %trim(cplObj) +
+         ') MODULE(' + o + ') EXPORT(*ALL) TGTRLS(' + cplTgt + ')' + rep;
+  endif;
+  select;
+  when t = 'RPGLE' and cplKind = '*PGM';
+    c = 'CRTBNDRPG PGM(' + o + ') ' + src + ' OPTION(*EVENTF)' + ile + rep;
+  when t = 'RPGLE';
+    c = 'CRTRPGMOD MODULE(' + o + ') ' + src + ' OPTION(*EVENTF)' + ile;
+    if two;
+      c += ' REPLACE(*YES)';
+    else;
+      c += rep;
+    endif;
+  when t = 'SQLRPGLE';
+    c = 'CRTSQLRPGI OBJ(' + o + ') ' + src + ' OBJTYPE(' + cplKind +
+        ') OPTION(*EVENTF)' + ile + rep;
+  when t = 'CLLE' and cplKind = '*PGM';
+    c = 'CRTBNDCL PGM(' + o + ') ' + src + ' OPTION(*EVENTF)' + ile + rep;
+  when t = 'CLLE';
+    c = 'CRTCLMOD MODULE(' + o + ') ' + src + ' OPTION(*EVENTF)' + ile;
+    if two;
+      c += ' REPLACE(*YES)';
+    else;
+      c += rep;
+    endif;
+  when t = 'RPG';
+    c = 'CRTRPGPGM PGM(' + o + ') ' + src + ' TGTRLS(' + cplTgt + ')' + rep;
+    evLib = '';
+  when t = 'CLP' or t = 'CL';
+    c = 'CRTCLPGM PGM(' + o + ') ' + src + ' TGTRLS(' + cplTgt + ')' + rep;
+    evLib = '';
+  when (t = 'PF' or t = 'LF' or t = 'DSPF' or t = 'PRTF') and
+       cplRepl = 'Y' and objThere(realLib(cplLib): cplObj: '*FILE');
+    // a file that exists: a physical file keeps its data (CHGPF with
+    // the new source); the others are deleted and created again
+    if t = 'PF';
+      c = 'CHGPF FILE(' + o + ') ' + src;
+      evLib = '';
+    else;
+      c = 'DLTF FILE(' + o + ')';
+      c2 = 'CRT' + t + ' FILE(' + o + ') ' + src + ' OPTION(*EVENTF)';
+    endif;
+  when t = 'PF' or t = 'LF' or t = 'DSPF' or t = 'PRTF';
+    c = 'CRT' + t + ' FILE(' + o + ') ' + src + ' OPTION(*EVENTF)';
+  when t = 'CMD';
+    c = 'CRTCMD CMD(' + o + ') PGM(*LIBL/' + %trim(cplObj) + ') ' + src +
+        rep;
+    evLib = '';
+  when t = 'PNLGRP';
+    c = 'CRTPNLGRP PNLGRP(' + o + ') ' + src + rep;
+    evLib = '';
+  endsl;
+  if S.stmf and t = 'SQLRPGLE';
+    c += ' CVTCCSID(*JOB)';
+  elseif S.stmf and t = 'RPGLE';
+    c += ' TGTCCSID(*JOB)';
+  endif;
+  if cplOther <> '' and %subst(c: 1: 4) = 'DLTF';
+    c2 += ' ' + cplOther;
+  elseif cplOther <> '';
+    c += ' ' + cplOther;
+  endif;
+  return c;
+end-proc;
+
+// a command through the command analyzer, prompted first when asked
+// (F4); *on when it ran. The message id goes to lastMsgId.
+dcl-proc capRun;
+  dcl-pi *n ind;
+    c varchar(1500) const;
+    prompt ind const;
+  end-pi;
+  dcl-ds op qualified;
+    typ int(10) pos(1);
+    dbcs char(1) pos(5);
+    prmpt char(1) pos(6);
+    syn char(1) pos(7);
+    key char(4) pos(8);
+    ccsid int(10) pos(12);
+    rsv char(5) pos(16);
+  end-ds;
+  dcl-s chg char(10);
+  dcl-s chgl int(10);
+  op = *allx'00';
+  op.typ = 2;
+  op.dbcs = '0';
+  op.prmpt = '2';
+  if prompt;
+    op.prmpt = '1';
+  endif;
+  op.syn = '0';
+  lastMsgId = ' ';
+  ErrX.prov = 256;
+  ErrX.avail = 0;
+  monitor;
+    QCAPCMD(c: %len(c): op: 20: 'CPOP0100': chg: 0: chgl: ErrX);
+  on-error;
+    ErrX.avail = 1;
+    ErrX.msgid = PSDS.excId;
+  endmon;
+  hwMode = ' ';
+  if ErrX.avail > 0;
+    lastMsgId = ErrX.msgid;
+    return *off;
+  endif;
+  return *on;
+end-proc;
+
+// the library, *CURLIB as the current library of the job (blank: none)
+dcl-proc realLib;
+  dcl-pi *n char(10);
+    lib char(10) const;
+  end-pi;
+  dcl-s r char(10);
+  if lib <> '*CURLIB';
+    return lib;
+  endif;
+  exec sql select system_schema_name into :r
+             from qsys2.library_list_info where type = 'CURRENT';
+  if sqlcode <> 0;
+    return ' ';
+  endif;
+  return r;
+end-proc;
+
+// *on when the object exists
+dcl-proc objThere;
+  dcl-pi *n ind;
+    lib char(10) const;
+    obj char(10) const;
+    typ varchar(10) const;
+  end-pi;
+  return cl('CHKOBJ OBJ(' + %trim(lib) + '/' + %trim(obj) + ') OBJTYPE(' +
+            typ + ')');
+end-proc;
+
+// compile with the choices cpl*; prompt = F4 on the display
+dcl-proc compileRun;
+  dcl-pi *n;
+    prompt ind const;
+  end-pi;
+  dcl-s c varchar(1500);
+  dcl-s c2 varchar(800);
+  dcl-s evLib char(10);
+  dcl-s lib char(10);
+  dcl-s t varchar(10);
+  dcl-s ok ind;
+  dcl-s w varchar(20);
+  dcl-s mn varchar(600);
+  dcl-s mid char(7);
+  t = up(%trim(S.srcType));
+  c = cplBuild(c2: evLib);
+  w = cplWord(cplKind);
+  lib = realLib(cplLib);
+  if lib = ' ';
+    msg = 'Compile: the job has no current library: name a library.';
+    return;
+  endif;
+  if evLib = '*CURLIB';
+    evLib = lib;
+  endif;
+  busy('Compile: ' + %subst(c: 1: %scan(' ': c + ' ') - 1) + ' ' +
+       %trim(lib) + '/' + %trim(cplObj) + '...');
+  if evLib <> '';
+    cl('RMVM FILE(' + %trim(evLib) + '/EVFEVENT) MBR(' + %trim(cplObj) + ')');
+  endif;
+  if prompt and c2 = '';
+    ok = capRun(c: *on);
+  elseif prompt;
+    ok = cl(c);
+    if ok;
+      ok = capRun(c2: *on);
+    endif;
+  else;
+    ok = cl(c);
+    if ok and c2 <> '';
+      ok = cl(c2);
+    endif;
+  endif;
+  mid = lastMsgId;
+  if mid = 'CPF6801' and %subst(c: 1: 4) = 'DLTF';
+    msg = 'Compile: the prompt ended with F3 or F12 after file ' +
+          %trim(cplObj) + ' was deleted: F7 creates it again.';
+    return;
+  elseif mid = 'CPF6801';
+    msg = 'Compile: the prompt ended with F3 or F12, nothing was run.';
+    return;
+  endif;
+  evErr = 0;
+  evWarn = 0;
+  evHi = 0;
+  evOther = 0;
+  evOth = '';
+  evFirst = 0;
+  if evLib <> '';
+    if S.stmf;
+      mn = up(S.path);
+    else;
+      mn = '/' + %trim(S.file) + '(' + %trim(S.mbr) + ')';
+    endif;
+    if not readEvents(evLib: cplObj: mn: '': 'Compile');
+      evLib = '';
+    endif;
+  endif;
+  if ok and (c2 <> '' or objThere(lib: cplObj: cplKind));
+    msg = w + ' ' + %trim(cplObj) + ' created in ' + %trim(lib) + '.';
+    if t = 'PF' and %subst(c: 1: 5) = 'CHGPF';
+      msg = 'File ' + %trim(cplObj) + ' in ' + %trim(lib) +
+            ' changed to the new source (CHGPF), its data kept.';
+    endif;
+    if evWarn > 0;
+      msg += ' ' + n2s(evWarn) + ' warnings (F8 = next).';
+    endif;
+    // an ILE object does not record its source in the object
+    // description (DSPOBJD): SEEU sets it, as PDM users expect
+    if not S.stmf and (cplKind = '*SRVPGM' or cplKind = '*MODULE' or
+       (cplKind = '*PGM' and (t = 'RPGLE' or t = 'SQLRPGLE' or
+        t = 'CLLE')));
+      mid = setObjSrc(lib: cplObj: cplKind: S.lib: S.file: S.mbr);
+      if mid <> '';
+        msg += ' Source not recorded in the object (' + %trim(mid) + ').';
+      endif;
+    endif;
+    S.verified = *on;
+  elseif ok;
+    // the prompt may have named another object
+    msg = 'Compile: the command ended normally; ' + w + ' ' +
+          %trim(cplObj) + ' is not in ' + %trim(lib) + '.';
+  elseif evLib <> '' and evErr + evWarn > 0;
+    msg = w + ' ' + %trim(cplObj) + ' not created: ' + n2s(evErr) +
+          ' errors';
+    if evWarn > 0;
+      msg += ', ' + n2s(evWarn) + ' warnings';
+    endif;
+    msg += ' (F8 = next).';
+    if evOther > 0;
+      msg += ' In copy members: ' + evOth;
+    endif;
+  else;
+    msg = w + ' ' + %trim(cplObj) + ' not created: ' + %trim(mid) + ' ' +
+          msgText(mid: '') + ' (see the listing in your spooled files).';
+  endif;
+  if S.changed;
+    msg += ' The saved source was compiled, not the changes.';
+  endif;
+  if evFirst > 0;
+    showRec(evFirst);
+    S.csrIdx = evFirst;
+  endif;
+end-proc;
+
+// F7: verify the records on the display, or compile the source into an
+// object. how = 'C' starts with Compile (the COMPILE command).
+dcl-proc compilePanel export;
+  dcl-pi *n;
+    how char(1) const;
+  end-pi;
+  dcl-s a char(1);
+  dcl-s pmsg varchar(240);
+  dcl-s kinds varchar(40);
+  dcl-s c varchar(1500);
+  dcl-s c2 varchar(800);
+  dcl-s evLib char(10);
+  dcl-s sv char(1) inz('Y');
+  dcl-s k int(10);
+  dcl-s j int(10);
+  dcl-s p int(10);
+  dcl-s act char(1);
+  dcl-s nSv int(10);
+  dcl-s iDbg int(10);
+  dcl-s iTgt int(10);
+  dcl-s iOth int(10);
+  cplDefaults();
+  kinds = cplKinds();
+  act = cplAct;
+  if how = 'C';
+    act = '2';
+  endif;
+  if kinds = '' and how <> 'C';
+    // nothing to compile into: F7 verifies at once, as before
+    verify();
+    return;
+  endif;
+  dow *on;
+    formReset('Verify or Compile': 'SEEU/COMPILE':
+              'F3=Exit   F4=Prompt the command   F5=Refresh   F7=Verify' +
+              '   F12=Cancel');
+    formAdd('Action': 1: act: '1=Verify, 2=Compile': 'SEEU/COMPILE/ACTION');
+    formAdd('Object': 10: cplObj: 'Name': 'SEEU/COMPILE/OBJECT');
+    formAdd('  Library': 10: cplLib: 'Name, *CURLIB': 'SEEU/COMPILE/OBJECT');
+    if %scan(',': kinds) > 0;
+      formAdd('Object type': 8: cplKind: kinds: 'SEEU/COMPILE/KIND');
+    else;
+      formAdd('Object type': 8: cplKind: '': 'SEEU/COMPILE/KIND': *on);
+    endif;
+    formAdd('Replace object': 1: cplRepl: 'Y=Yes, N=No':
+            'SEEU/COMPILE/REPLACE');
+    // debugging view for the ILE compilers, target release for programs
+    iDbg = 0;
+    iTgt = 0;
+    if %scan('*SRVPGM': kinds) > 0;
+      formAdd('Debugging view': 10: cplDbg:
+              '*SOURCE, *LIST, *ALL, *NONE': 'SEEU/COMPILE/DBGVIEW');
+      iDbg = FM.n;
+    endif;
+    if %scan('*PGM': kinds) > 0;
+      formAdd('Target release': 10: cplTgt: '*CURRENT, *PRV, VxRxMx':
+              'SEEU/COMPILE/TGTRLS');
+      iTgt = FM.n;
+    endif;
+    formAdd('Other parameters': 60: cplOther: '': 'SEEU/COMPILE/OTHER');
+    iOth = FM.n;
+    nSv = 0;
+    if S.changed and not S.browse;
+      formAdd('Save the changes first': 1: sv: 'Y=Yes, N=No':
+              'SEEU/COMPILE/SAVE');
+      nSv = FM.n;
+    endif;
+    // the command Compile runs, as it is now
+    if kinds <> '';
+      c = cplBuild(c2: evLib);
+      if c2 <> '';
+        c += ' + ' + c2;
+      endif;
+      FM.info(1) = 'Compile runs:';
+      FM.ninfo = 1;
+      p = 1;
+      dow p <= %len(c) and FM.ninfo < 6;
+        k = %min(%len(c) - p + 1: cols - 6);
+        if p + k <= %len(c);
+          j = %scanr(' ': %subst(c: p: k));
+          if j > 10;
+            k = j;
+          endif;
+        endif;
+        FM.ninfo += 1;
+        FM.info(FM.ninfo) = '  ' + %trim(%subst(c: p: k));
+        p += k;
+      enddo;
+    else;
+      FM.info(1) = 'Source type ' + %trim(S.srcType) +
+                   ' cannot be compiled from here; Verify works.';
+      FM.ninfo = 1;
+    endif;
+    FM.msg = pmsg;
+    pmsg = '';
+    a = formShow();
+    act = %subst(FM.val(1) + ' ': 1: 1);
+    cplObj = fvu(2);
+    cplLib = fvu(3);
+    if %scan(',': kinds) > 0;
+      cplKind = fvu(4);
+    endif;
+    cplRepl = %subst(fvu(5) + 'Y': 1: 1);
+    if iDbg > 0;
+      cplDbg = fvu(iDbg);
+    endif;
+    if iTgt > 0;
+      cplTgt = fvu(iTgt);
+    endif;
+    cplOther = fv(iOth);
+    if nSv > 0;
+      sv = %subst(fvu(nSv) + 'Y': 1: 1);
+    endif;
+    select;
+    when a = AF3 or a = AF12;
+      return;
+    when a = AHELP or a = AF1;
+      formHelp();
+      iter;
+    when a = AF5;
+      cplKey = '';
+      cplDefaults();
+      iter;
+    when a = AF7;
+      // F7 twice: verify, whatever the action says
+      verify();
+      return;
+    when a <> AENTER and a <> AF4;
+      pmsg = 'Function key not allowed.';
+      iter;
+    endsl;
+    if act <> '1' and act <> '2';
+      pmsg = 'Action ' + act + ' is not valid: type 1 or 2.';
+      iter;
+    endif;
+    cplAct = act;
+    if act = '1';
+      verify();
+      return;
+    endif;
+    if kinds = '';
+      pmsg = 'Source type ' + %trim(S.srcType) + ' cannot be compiled here.';
+      iter;
+    endif;
+    if cplObj = '' or cplLib = '';
+      pmsg = 'Type the object and its library.';
+      iter;
+    endif;
+    if %subst(cplKind + ' ': 1: 1) <> '*' or %scan(cplKind: kinds) = 0;
+      pmsg = 'Object type ' + cplKind + ' is not valid: ' + kinds + '.';
+      iter;
+    endif;
+    if cplRepl <> 'Y' and cplRepl <> 'N';
+      pmsg = 'Replace object: type Y or N.';
+      iter;
+    endif;
+    if cplDbg = '';
+      cplDbg = '*SOURCE';
+    endif;
+    if cplTgt = '';
+      cplTgt = '*CURRENT';
+    endif;
+    if nSv > 0 and sv = 'Y';
+      TK.n = 0;
+      if not doSave();
+        pmsg = msg;
+        iter;
+      endif;
+    endif;
+    compileRun(a = AF4);
+    return;
+  enddo;
 end-proc;
 
 //=====================================================================

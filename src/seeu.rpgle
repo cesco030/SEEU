@@ -29,7 +29,7 @@ ctl-opt main(SEEU) option(*srcstmt:*nodebugio) bnddir('QC2LE')
 
 //--- declarations used only in this module --------------------------
 dcl-c MAXHIST 20;
-dcl-c VERSION '1.4.4';
+dcl-c VERSION '1.4.6';
 dcl-c APRINT x'F6';
 dcl-c ACLEAR x'BD';
 dcl-c AF2 x'32';
@@ -400,7 +400,7 @@ dcl-proc editInput;
   when aid = AF18;
     doMatch(curIdx);
   when aid = AF7;
-    verify();
+    compilePanel(' ');
   when aid = AF8;
     doFind('*ERR': 'N': fi: fcl);
   when aid = AF9;
